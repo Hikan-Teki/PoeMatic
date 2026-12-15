@@ -116,6 +116,24 @@ namespace PoeMatic
                 while (!window.TopMost) await Task.Delay(50);
                 Assert(await core.ExecuteScriptAsync("!!document.querySelector('.campaign .check')") == "true",
                     "packaged mini campaign");
+                var builds = Directory.CreateDirectory(Path.Combine(app, @"Path of Building (PoE2)\Builds"));
+                var plans = Directory.CreateDirectory(Path.Combine(app, @"My Games\Path of Exile 2\BuildPlanner"));
+                File.WriteAllText(Path.Combine(builds.FullName, "Oak.xml"),
+                    "<PathOfBuilding2><Build level='45' className='Druid' ascendClassName='Oracle'/></PathOfBuilding2>");
+                File.WriteAllText(Path.Combine(plans.FullName, "Test.build"),
+                    "{\"name\":\"Example route\",\"passives\":[{\"id\":\"physical64\",\"additional_text\":\"Next plant point\"}]}");
+                var linked = CompanionWindow.ReadCompanion(app, new[] {"--companion","Oak.xml","Test.build"});
+                core.PostWebMessageAsJson(linked);
+                while (await core.ExecuteScriptAsync("document.body.innerText.includes('Next plant point')") != "true") await Task.Delay(50);
+                Assert(true, "companion plan hint");
+                await core.ExecuteScriptAsync("document.querySelector('[data-a=\u0022tab:profile\u0022]').click()");
+                Assert(await core.ExecuteScriptAsync("document.body.innerText.includes('Lv. 45')") == "true", "local character XML");
+                try
+                {
+                    CompanionWindow.ReadCompanion(app, new[] {"--companion", @"..\other.xml"});
+                    Assert(false, "unexpected folder accepted");
+                }
+                catch (InvalidDataException) { Assert(true, "local companion file names only"); }
             }
             var cancelled = new TaskCompletionSource<bool>();
             core.NavigationStarting += (s, e) => { cancelled.TrySetResult(e.Cancel); e.Cancel = true; };

@@ -236,6 +236,10 @@ export function inspectPlan(data) {
   const name = limitString(data.name, 160)
   const passives = arr(data.passives, 500).map(readId)
   const ids = new Set(passives)
+  const hints = new Map(
+    arr(data.passives, 500).map((node) => [readId(node), limitString(node.additional_text ?? '', 1000)]),
+  )
+  const known = new Map([...route, ...oracle].map(([hash, id]) => [id, hash]))
   const gems = arr(data.skills, 60).map((g) => ({
     name: asGem(g),
     links: arr(g.support_skills, 12).map(asGem),
@@ -252,6 +256,7 @@ export function inspectPlan(data) {
     gear,
     duplicates: passives.length - ids.size,
     passives: [...ids].map((id) => labels.get(id) || id),
+    nodes: [...ids].map((id) => ({ hash: known.get(id) || 0, hint: hints.get(id) })),
     obsolete: gems.some((g) => g.links.some((x) => x.startsWith('Branching Fissures'))),
     missingBridge: ids.has('passive_keystone_wildsurge_incantation') && !ids.has('intelligence76'),
   }

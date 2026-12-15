@@ -32,7 +32,7 @@ const fresh = () => ({
   level: 0,
   league: 0,
 })
-let db, lastSaved, requestedProfile
+let db, lastSaved, requestedProfile, sessionPlan
 try {
   lastSaved = localStorage.getItem(storageKey)
   db = JSON.parse(lastSaved)
@@ -141,7 +141,7 @@ function banner() {
     <div class="buildname"><div class="eyebrow">${I('Leaf', 16)} DRUID <i></i> ORACLE </div>
     <h1>Plants Oracle</h1>
     <div class="metas"><button data-a="patch" class="patch">${I('Sparkles', 14)} PoE 2 · 1.0 ${I('ChevronRight', 13)}</button>
-    <button class="profilebutton" data-a="settings">${I('CircleUserRound', 16)} ${E(p.name)}${p.level ? ' · Lv. ' + p.level : ''} ${I('ChevronDown', 13)}</button></div></div>
+    <button class="profilebutton" data-a="settings">${I('CircleUserRound', 16)} ${E(p.name)}${character?.level || p.level ? ' · Lv. ' + (character?.level || p.level) : ''} ${I('ChevronDown', 13)}</button></div></div>
     <div class="banner-side">${btn('import', T('Build aç', 'Open build'), 'FileUp', 'btn glass')}</div>
   </section>
   <div class="stagebar">${stageNames.map((v, i) => `<button data-a="stage:${i}" class="${i === p.stage ? 'selected' : ''}" ${i === p.stage ? 'aria-current="step"' : ''}><span class="diamond"></span>${v}</button>`).join('')}</div>`
@@ -217,14 +217,32 @@ function rotation() {
  <div class="tip">${I('Info', 16)}<span>${p.stage === 0 ? T('14. seviyede Bonestorm’a geç.', 'Switch to Bonestorm at level 14.') : boss && p.stage > 1 ? T('Tek Vines alanın var. Boss çıkana veya süre bitene kadar Entangle kullan.', 'Only one Vines patch. Use Entangle until the boss moves or it expires.') : T('Yağmuru köklerin üstüne at. Bitkiler büyür ve daha çok hedefe ulaşır.', 'Cast rain over the roots to overgrow them and reach more targets.')}</span></div></section>`
 }
 function shortcut() {
-  const target = targets[0]
   return `<section class="panel quick"><div class="row spread"><h3>${I('Search', 19)}${T('Satıcıda ara', 'Vendor search')}</h3>${btn('tab:gear', T('Tümü', 'All') + I('ChevronRight', 14), '', 'textlink')}</div>
  <div class="row spread"><span>Wand / Staff <small>· Spell</small></span>${btn('copy:0', T('Filtreyi kopyala', 'Copy filter'), 'Copy', 'btn compact')}</div></section>`
+}
+function localRoute() {
+  const plan = sessionPlan || p.plan
+  if (!plan?.nodes) return ''
+  const from = sessionPlan ? 'pinned-' + plan.fingerprint + '-' : 'import-'
+  const i = plan.nodes.findIndex(
+    ({ hash, hint }, i) => hint && !p.checked[from + 'passives' + i] && !character?.passives.includes(hash),
+  )
+  if (i < 0) return ''
+  return (
+    '<section class="panel quick"><div class="row spread"><h3>' +
+    I('Waypoints', 17) +
+    E(plan.name) +
+    '</h3>' +
+    btn('tab:profile', T('Tümü', 'All'), 'ArrowRight', 'textlink') +
+    '</div>' +
+    mark(from + 'passives' + i, E(plan.nodes[i].hint)) +
+    '</section>'
+  )
 }
 function guide() {
   const n = checks(),
     m = zone()
-  return `<div class="columns"><div class="stack">${campaign()}
+  return `<div class="columns"><div class="stack">${localRoute()}${campaign()}
  <div class="panel summary"><div class="row spread"><b>${act()} · ${T('Toplam ilerleme', 'Overall progress')}</b><span>${n.length ? Math.round((count(n) * 100) / n.length) : 0}%</span></div>${bar(count(n), n.length)}
  <div class="row spread">${btn('section:rewards', count(qs()) + ' / ' + qs().length + ' ' + T('ödül', 'rewards'), 'Gift', 'textlink')}${m ? link(m.src, T('Bölge kaynağı', 'Zone source')) : ''}</div></div>
  </div><aside class="stack">${rotation()}${shortcut()}${btn('patch', T('1.0’da neler değişti?', 'What changed in 1.0?') + I('ChevronRight', 16), 'Sparkles', 'patchbox')}</aside></div>`
@@ -254,7 +272,7 @@ function passives() {
   const ids = character?.passives || []
   const status = (hash) =>
     ids.includes(hash) ? `<small class="live">${T('Karakterde', 'Allocated')}</small>` : ''
-  return `<div class="columns"><div class="panel">${head(T('Pasif rotası', 'Passive route'), 'Waypoints', planBtn())}
+  return `<div class="columns"><div class="panel">${localRoute()}${head(T('Genel pasif rotası', 'General passive route'), 'Waypoints', planBtn())}
  <div class="pad"><p>${T('Sayılar harcanan normal puanları gösterir. İsimleri ağaçta ara. Ara düğümleri oyunda görmek için .build dosyasını kullan.', 'Numbers show regular points spent. Search the tree by name. Open the .build in-game for all travel nodes.')}</p>
  <div class="pathlist">${route
    .slice(0, limits[p.stage])
@@ -283,6 +301,7 @@ function gear() {
 }
 function profile() {
   const c = character
+  const plan = sessionPlan || p.plan
   let detail = ''
   if (c) {
     const passiveIds = route.slice(0, limits[p.stage]).map(([hash]) => hash)
@@ -296,8 +315,8 @@ function profile() {
     detail = box(
       E(c.name) + ' · ' + E(c.className) + ' · Lv. ' + c.level,
       `<p>${E(c.league)} · ${T('Bu oturumdaki son veri', 'Last session snapshot')}</p>
-    <p>${c.passives.length ? matched.length + '/' + passiveIds.length + ' ' + T('hedef pasif eşleşiyor.', 'target passives match.') : T('Pasif verisi yok.', 'No passive data.')}</p>
-    ${c.passives.length && missing ? txt('Veride görünmeyen ilk hedef · ' + missing[2], 'First missing checkpoint · ' + missing[2]) : ''}
+    <p>${c.passives.length ? matched.length + '/' + passiveIds.length + ' ' + T('genel rehber pasifi eşleşiyor.', 'general guide passives match.') : T('Pasif verisi yok.', 'No passive data.')}</p>
+    ${!plan && c.passives.length && missing ? txt('Genel rehberdeki ilk eksik hedef · ' + missing[2], 'First missing general checkpoint · ' + missing[2]) : ''}
     ${c.gems.length && core.length ? txt('Veride görünmeyen beceriler · ', 'Core skills missing from data · ') + core.map((s) => E(s.name)).join(', ') : ''}
     ${c.gems.some((name) => name.includes('Branching Fissures')) ? '<p class="warn">Branching Fissures → Rapid Casting</p>' : ''}
     ${c.gems.length ? `<div class="chips">${c.gems.map((s) => `<span class="chip">${E(s)}</span>`).join('')}</div>` : ''}
@@ -318,11 +337,12 @@ function profile() {
         )
       : `${btn('login', T('PoE hesabına bağlan', 'Connect PoE account'), 'Link2')}${oauth === 'connected' ? btn('logout', T('Bağlantıyı kes', 'Disconnect'), 'X') : ''}
    ${characters.map((ch, i) => btn('character:' + i, E(ch.name) + ' · ' + E(ch.level), 'UserRound', 'btn pick')).join('')}`
-  const imported = p.plan
-    ? `<section class="panel">${head(E(p.plan.name), 'ScrollText', iconBtn('dropplan', 'Trash2', T('Kaldır', 'Remove')))}
-  <div class="pad"><p>${T('İçe aktarılan hedefler', 'Imported targets')} · ${p.plan.duplicates} ${T('tekrarlı pasif', 'duplicate passives')}</p>
-  ${p.plan.obsolete ? `<p class="warn">Branching Fissures → Rapid Casting</p>` : ''}
-  ${p.plan.missingBridge ? `<p class="warn">${T('Wildsurge’a bağlanan düğüm eksik.', 'Missing connection to Wildsurge.')}</p>` : ''}
+  const prefix = sessionPlan ? 'pinned-' + plan.fingerprint + '-' : 'import-'
+  const imported = plan
+    ? `<section class="panel">${head(E(plan.name), 'ScrollText', iconBtn('dropplan', 'Trash2', T('Kaldır', 'Remove')))}
+  <div class="pad"><p>${T('İçe aktarılan hedefler', 'Imported targets')} · ${plan.duplicates} ${T('tekrarlı pasif', 'duplicate passives')}</p>
+  ${plan.obsolete ? `<p class="warn">Branching Fissures → Rapid Casting</p>` : ''}
+  ${plan.missingBridge ? `<p class="warn">${T('Wildsurge’a bağlanan düğüm eksik.', 'Missing connection to Wildsurge.')}</p>` : ''}
   ${[
     ['gems', T('Beceriler', 'Skills')],
     ['gear', T('Ekipman', 'Gear')],
@@ -330,11 +350,11 @@ function profile() {
   ]
     .map(
       ([key, label]) =>
-        `<details><summary>${label} · ${p.plan[key].length}</summary>${p.plan[key].map((v, i) => mark('import-' + key + i, `<b>${E(v.name || v)}</b><small>${E(v.links?.join(' · '))}</small><p>${E(v.hint)}</p>`)).join('')}</details>`,
+        `<details><summary>${label} · ${plan[key].length}</summary>${plan[key].map((v, i) => mark(prefix + key + i, `<b>${E(v.name || v)}</b><small>${E(v.links?.join(' · '))}</small><p>${E(key === 'passives' ? plan.nodes?.[i]?.hint : v.hint)}</p>`)).join('')}</details>`,
     )
     .join('')}</div></section>`
     : ''
-  return `<div class="columns"><div class="stack">${detail}${imported}
+  return `<div class="columns"><div class="stack">${localRoute()}${detail}${imported}
  ${box(
    T('Karakteri içe aktar', 'Import character'),
    txt(
@@ -387,7 +407,7 @@ function render() {
           )}</div>`
         : banner()
     }${current()}</main>
- <footer class="wrap"><span>PoeMatic v0.1.0 · ${T('Cihazında saklanır', 'Saved locally')}</span><span>This product isn't affiliated with or endorsed by Grinding Gear Games in any way.</span>${link(repo, 'GitHub')}</footer>`
+ <footer class="wrap"><span>PoeMatic v0.1.1 · ${T('Cihazında saklanır', 'Saved locally')}</span><span>This product isn't affiliated with or endorsed by Grinding Gear Games in any way.</span>${link(repo, 'GitHub')}</footer>`
   if (last) app.querySelector('[data-key="' + CSS.escape(last) + '"]')?.focus({ preventScroll: true })
   if (!mini) {
     const el = app.querySelector('.stagebar .selected')
@@ -442,6 +462,7 @@ function download(name, data) {
   setTimeout(() => URL.revokeObjectURL(url), 60000)
 }
 function switchProfile(index) {
+  sessionPlan = null
   stopLog()
   character = null
   log = null
@@ -485,6 +506,10 @@ function restore(data) {
   addProfile(q)
 }
 function clearImported() {
+  if (sessionPlan) {
+    sessionPlan = null
+    return
+  }
   delete p.plan
   for (const key of Object.keys(p.checked)) if (key.startsWith('import-')) delete p.checked[key]
 }
@@ -563,10 +588,11 @@ $('upload').onchange = async (e) => {
       if (fileMode === 'import') {
         const data = inspectPlan(JSON.parse(text))
         if (
-          p.plan &&
+          (p.plan || sessionPlan) &&
           !confirm(T('Açık plan ve plan tikleri değiştirilsin mi?', 'Replace the open plan and its checks?'))
         )
           return
+        sessionPlan = null
         clearImported()
         p.plan = data
         tab = 'profile'
@@ -776,7 +802,27 @@ document.addEventListener('click', async (e) => {
     if (err.name !== 'AbortError') invalid()
   }
 })
-host?.addEventListener('message', ({ data }) => {
+host?.addEventListener('message', async ({ data }) => {
+  if (data.pobXml) {
+    const dest = p
+    try {
+      const snapshot = await parsePob(data.pobXml)
+      const plan = data.planner && inspectPlan(JSON.parse(data.planner))
+      if (plan) {
+        const digest = await crypto.subtle.digest('SHA-256', new TextEncoder().encode(data.planner))
+        plan.fingerprint = Array.from(new Uint8Array(digest).slice(0, 8), (x) =>
+          x.toString(16).padStart(2, '0'),
+        ).join('')
+      }
+      if (dest !== p) return
+      sessionPlan = plan
+      character = snapshot
+      render()
+    } catch {
+      invalid()
+    }
+    return
+  }
   if (typeof data?.mini === 'boolean') {
     mini = data.mini
     render()

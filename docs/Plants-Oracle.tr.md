@@ -26,7 +26,7 @@
 | Maps | 98 | 6 | Ancient Aegis, Illuminated Crown |
 | Endgame | 114 | 8 | Ossification, Enhanced Barrier, Hallowed |
 
-Sayılar birikimli hedeflerdir. Eksik puanın varsa sıradaki hedefi beklet. INT ve STR’yi takacağın taşlara göre ayarla. Bağlantı tamamlanmadan eski yolları geri alma. Mana kullanan ana büyülere fayda sağlamayan Sacrificial Blood’u yeni rotaya taşımadım. Elemental Equilibrium ve Blackflame Covenant’a giden eski çevre yollarına bu planda gerek yok.
+Sayılar birikimli hedeflerdir. Eksik puanın varsa sıradaki hedefi beklet. INT ve STR’yi takacağın taşlara göre ayarla. Bağlantı tamamlanmadan eski yolları geri alma. Sacrificial Blood için büyünün can harcaması gerekir. Yakınındaki küçük düğüm mana maliyetinin %8’ini cana çevirdiğinde bu bonus çalışır. O dalı aldıysan koruyabilirsin. Genel rota can maliyetini atlar. Elemental Equilibrium ve Blackflame Covenant’a giden eski çevre yollarına bu planda gerek yok.
 
 [Wildsurge Incantation](https://poe2db.tw/us/Wildsurge_Incantation) 48. normal puanın yanındadır. Bitki ve fırtına büyüleri %50 daha fazla hasar verir, maliyet yarılanır, süre %75 azalır. Uzun boss pencereleri için pasifi varsayılan olarak atladım. Mevcut oyun tarzında sık yenilemek rahatsa tutup bir sonraki hedefi bir puan geciktirebilirsin.
 

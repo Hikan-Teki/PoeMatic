@@ -15,7 +15,7 @@ namespace PoeMatic
     internal static class Program
     {
         [STAThread]
-        private static void Main()
+        private static void Main(string[] arguments)
         {
             Application.EnableVisualStyles();
             Application.SetCompatibleTextRenderingDefault(false);
@@ -29,7 +29,7 @@ namespace PoeMatic
                 {
                     try
                     {
-                        await window.InitializeAsync(app, profile);
+                        await window.InitializeAsync(app, profile, arguments);
                     }
                     catch (Exception ex)
                     {
@@ -91,7 +91,27 @@ namespace PoeMatic
                 area.Top + (area.Height - size.Height) / 2, size.Width, size.Height));
         }
 
-        internal async Task InitializeAsync(string app, string profile)
+        internal static string ReadCompanion(string documents, string[] args)
+        {
+            if (args == null || args.Length < 2 || args.Length > 3 || args[0] != "--companion") return null;
+            string ReadLocal(string folder, string name, string extension, int limit)
+            {
+                if (name.Length < 1 || name.Length > 220 || name.IndexOfAny(Path.GetInvalidFileNameChars()) >= 0 ||
+                    !name.EndsWith(extension, StringComparison.OrdinalIgnoreCase) ||
+                    System.Text.RegularExpressions.Regex.IsMatch(name, @"^(CON|PRN|AUX|NUL|LPT\d|COM\d)\.", System.Text.RegularExpressions.RegexOptions.IgnoreCase))
+                    throw new InvalidDataException();
+                var path = Path.Combine(documents, folder, name);
+                var file = new FileInfo(path);
+                if (!file.Exists || file.Length > limit || (file.Attributes & FileAttributes.ReparsePoint) != 0)
+                    throw new InvalidDataException();
+                return File.ReadAllText(path);
+            }
+            var xml = ReadLocal(@"Path of Building (PoE2)\Builds", args[1], ".xml", 4194304);
+            var plan = args.Length == 3 ? ReadLocal(@"My Games\Path of Exile 2\BuildPlanner", args[2], ".build", 524288) : null;
+            return Newtonsoft.Json.JsonConvert.SerializeObject(new { pobXml = xml, planner = plan });
+        }
+
+        internal async Task InitializeAsync(string app, string profile, string[] arguments = null)
         {
             var index = Path.Combine(app, "index.html");
             if (!File.Exists(index)) throw new FileNotFoundException(index);
@@ -124,7 +144,20 @@ namespace PoeMatic
             };
             core.NavigationCompleted += (s, e) =>
             {
-                if (e.IsSuccess && IsApp(core.Source)) SendMode();
+                if (e.IsSuccess && IsApp(core.Source))
+                {
+                    SendMode();
+                    try
+                    {
+                        var input = ReadCompanion(Environment.GetFolderPath(Environment.SpecialFolder.MyDocuments), arguments);
+                        if (input != null) core.PostWebMessageAsJson(input);
+                    }
+                    catch (Exception)
+                    {
+                        Warn(Program.Localize("Yerel dosya açılamadı. Karakter sekmesinden seçebilirsin.",
+                            "Could not open local files. Select them in the Character tab."));
+                    }
+                }
                 else if (e.WebErrorStatus != CoreWebView2WebErrorStatus.OperationCanceled)
                     Warn(Program.Localize("Rehber yüklenemedi.", "The guide could not load.") + " " + e.WebErrorStatus);
             };
