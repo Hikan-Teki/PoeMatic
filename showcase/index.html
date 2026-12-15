@@ -1,0 +1,233 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1" />
+    <meta name="theme-color" content="#0a1417" />
+    <meta
+      name="description"
+      content="A tour of PoeMatic, the free, open-source build companion for Path of Exile 2. Explore an Act 3 guide, edit a passive tree and check a gear swap."
+    />
+    <meta
+      http-equiv="Content-Security-Policy"
+      content="default-src 'none'; img-src 'self'; style-src 'self'; font-src 'self'; script-src 'self'; base-uri 'none'; object-src 'none'; form-action 'none'"
+    />
+    <meta property="og:title" content="PoeMatic for Path of Exile 2" />
+    <meta
+      property="og:description"
+      content="Follow a build through the campaign or write one for a friend. Try the free web app in English or Turkish."
+    />
+    <meta property="og:image" content="https://hikan-teki.github.io/PoeMatic/showcase/guide.webp" />
+    <meta property="og:url" content="https://hikan-teki.github.io/PoeMatic/showcase/" />
+    <title>PoeMatic for Path of Exile 2</title>
+    <link rel="icon" href="pm.svg" />
+    <link rel="stylesheet" href="style.css" />
+    <script src="tour.js" defer></script>
+  </head>
+  <body>
+    <header class="links">
+      <a class="home" href="#intro" aria-label="PoeMatic, start of tour"
+        ><img src="pm.svg" width="36" height="36" alt=""
+      /></a>
+      <a href="https://github.com/Hikan-Teki/PoeMatic">GitHub</a>
+      <a href="https://github.com/Hikan-Teki/PoeMatic/releases/latest">Windows<span> release</span></a>
+      <a href="PoeMatic.pdf" download><span>Download </span>PDF</a>
+      <a class="try" href="https://hikan-teki.github.io/PoeMatic/">Try PoeMatic</a>
+    </header>
+    <main>
+      <section id="intro" class="cover" aria-labelledby="intro-h">
+        <div class="content">
+          <img class="print-mark" src="pm.svg" alt="" width="62" height="62" />
+          <h1 id="intro-h">PoeMatic</h1>
+          <p class="sub">A free, open-source build companion for Path of Exile 2</p>
+          <p>
+            Follow a build or write your own. PoeMatic covers all six acts in English and Turkish without ads.
+          </p>
+          <a class="launch" href="https://hikan-teki.github.io/PoeMatic/">Try PoeMatic</a>
+          <a class="explore" href="#campaign">Explore the guide</a>
+        </div>
+      </section>
+
+      <section id="campaign" aria-labelledby="campaign-h">
+        <div class="content">
+          <h2 id="campaign-h">Where did I leave off?</h2>
+          <div class="demo">
+            <a class="screen" href="guide.webp" aria-label="Enlarge the Temple of Kopec checklist">
+              <img
+                src="guide.webp"
+                width="1980"
+                height="1245"
+                alt="In Act 3 the player has checked off the stairs in the Temple of Kopec. Three objectives remain."
+              />
+            </a>
+            <div class="copy">
+              <p>
+                You’ve climbed the stairs in the Temple of Kopec. <strong>Ketzuli is next.</strong> Check off
+                the boss after the fight. The reminder to talk to Alva stays on your list.
+              </p>
+              <p>
+                Mark or undo any step. PoeMatic saves your progress on this device, even when you switch
+                zones.
+              </p>
+            </div>
+          </div>
+          <footer>
+            <img src="pm.svg" alt="" /><span>Campaign guide</span><span class="number">02</span>
+          </footer>
+        </div>
+      </section>
+
+      <section id="builds" aria-labelledby="builds-h">
+        <div class="content">
+          <h2 id="builds-h">Which support gem goes first?</h2>
+          <div class="demo">
+            <a class="screen" href="studio.webp" aria-label="Enlarge the build editor">
+              <img
+                src="studio.webp"
+                width="1980"
+                height="1245"
+                alt="The Act 3 editor lists Accelerated Growth first for Entangle, followed by Rapid Casting I and Magnified Area II."
+              />
+            </a>
+            <div class="copy">
+              <p>
+                In <strong>Craft a build</strong>, put Accelerated Growth first for Entangle. Add a hint about
+                which support to swap if mana runs low.
+              </p>
+              <p>
+                Share a link to all stages, or export one stage as a <b>.build</b> file for the in-game
+                planner. Each link preserves a copy of the guide.
+              </p>
+            </div>
+          </div>
+          <footer>
+            <img src="pm.svg" alt="" /><a href="https://www.pathofexile.com/developer/docs/game"
+              >GGG Build Planner format</a
+            ><span class="number">03</span>
+          </footer>
+        </div>
+      </section>
+
+      <section id="tree" aria-labelledby="tree-h">
+        <div class="content">
+          <h2 id="tree-h">How far away is Practiced Signs?</h2>
+          <div class="demo">
+            <a class="screen" href="tree.webp" aria-label="Enlarge the passive tree and suggested path">
+              <img
+                src="tree.webp"
+                width="1980"
+                height="1245"
+                alt="The Druid tree shows 54 regular points and 4 Oracle points. The dashed route to Practiced Signs costs 8 more regular points."
+              />
+            </a>
+            <div class="copy">
+              <p>
+                This Druid needs <strong>eight more points</strong> to reach Practiced Signs. The solid line
+                shows the current plan. The dashed line shows the path through Raw Power.
+              </p>
+              <p>
+                Add that route to your draft or preview another target. You spend the points yourself in game.
+              </p>
+            </div>
+          </div>
+          <footer>
+            <img src="pm.svg" alt="" /><a href="https://github.com/grindinggear/poe2-skilltree-export"
+              >GGG passive tree data</a
+            ><span class="number">04</span>
+          </footer>
+        </div>
+      </section>
+
+      <section id="gear" aria-labelledby="gear-h">
+        <div class="content">
+          <h2 id="gear-h">Are these boots an upgrade?</h2>
+          <div class="demo">
+            <a class="screen" href="compare.webp" aria-label="Enlarge the comparison of two pairs of boots">
+              <img
+                src="compare.webp"
+                width="1980"
+                height="1245"
+                alt="Sample boots raise the movement speed modifier from 10% to 20% and the Life bonus from 32 to 56."
+              />
+            </a>
+            <div class="copy">
+              <p>
+                Import a character and paste an item’s English text. These sample boots raise the movement
+                speed bonus <strong>from 10% to 20%</strong> and add 24 Life.
+              </p>
+              <p>
+                PoeMatic compares the modifiers it recognises. Check conditional effects and base defences in
+                game. The comparison does not estimate damage.
+              </p>
+            </div>
+          </div>
+          <footer>
+            <img src="pm.svg" alt="" /><span>Example items in the gear comparison</span
+            ><span class="number">05</span>
+          </footer>
+        </div>
+      </section>
+
+      <section id="access" class="access" aria-labelledby="access-h">
+        <div class="content">
+          <h2 id="access-h">Character imports with player consent</h2>
+          <div class="access-copy">
+            <div>
+              <h3>Local files today</h3>
+              <p>
+                The Windows companion can follow a Path of Building 2 save. Reimport your character in Path of
+                Building and save the file to refresh PoeMatic.
+              </p>
+              <p>
+                Choose an English game log to see recent area and level events. You control the checklist.
+                PoeMatic sends no input to the game.
+              </p>
+            </div>
+            <div>
+              <h3>Proposed account access</h3>
+              <p>
+                We welcome guidance from Grinding Gear Games on registering a read-only desktop client. Direct
+                sign-in stays off until GGG approves it.
+              </p>
+              <p>
+                Players would sign in through GGG in their browser. PoeMatic would request only
+                <b>account:characters</b> using OAuth with PKCE and keep the access token in memory.
+              </p>
+            </div>
+          </div>
+          <div class="destinations">
+            <a href="https://hikan-teki.github.io/PoeMatic/">Try PoeMatic</a>
+            <a href="https://github.com/Hikan-Teki/PoeMatic/releases/latest">Windows release</a>
+            <a href="https://github.com/Hikan-Teki/PoeMatic">GitHub</a>
+            <a href="https://github.com/Hikan-Teki/PoeMatic/blob/main/desktop/OAUTH.md"
+              >Review the OAuth design</a
+            >
+            <a href="https://www.pathofexile.com/developer/docs/authorization">GGG developer documentation</a>
+          </div>
+          <footer>
+            <img src="pm.svg" alt="" /><span
+              >This product isn't affiliated with or endorsed by Grinding Gear Games in any way.</span
+            ><span class="number">06</span>
+          </footer>
+        </div>
+      </section>
+    </main>
+
+    <nav aria-label="Tour navigation">
+      <a class="back" href="#intro" aria-label="Previous slide">Back</a>
+      <div class="pages">
+        <a href="#intro" aria-current="location">Overview</a>
+        <a href="#campaign">Campaign</a>
+        <a href="#builds">Builds</a>
+        <a href="#tree">Passives</a>
+        <a href="#gear">Gear</a>
+        <a href="#access">Account access</a>
+      </div>
+      <a class="next" href="#campaign" aria-label="Next slide">Next</a>
+    </nav>
+    <dialog aria-label="PoeMatic screenshot">
+      <button type="button" autofocus>Close</button>
+      <img alt="" />
+    </dialog>
+  </body>
+</html>
