@@ -17,6 +17,8 @@ import {
 import { oracle, route } from './ids.js'
 import { parseCharacter, parsePob } from './snapshot.js'
 import { readLog } from './log.js'
+import { createCraft } from './craft.js'
+import { createCompare } from './compare.js'
 
 const $ = (id) => document.getElementById(id)
 const app = $('app'),
@@ -33,6 +35,18 @@ const fresh = () => ({
   league: 0,
 })
 let db, lastSaved, requestedProfile, sessionPlan
+let detached = false,
+  seq = 0,
+  sourcePlan = null,
+  syncedAt = '',
+  stale = false
+function stopCompanion() {
+  stale = false
+  if (detached) return
+  detached = true
+  seq++
+  host?.postMessage('companion-stop')
+}
 try {
   lastSaved = localStorage.getItem(storageKey)
   db = JSON.parse(lastSaved)
@@ -69,7 +83,10 @@ const act = () => stageNames[p.stage]
 const ms = () => story[stage()] ?? []
 const qs = () => quests[stage()]
 const zone = () => ms().find((m) => m.id === p.zones[stage()]) ?? ms()[0]
-const steps = (m) => m.steps.map((step, i) => ({ ...step, id: m.id + '-' + i }))
+const steps = (m) => [
+  ...m.steps.map((step, i) => ({ ...step, id: m.id + '-' + i })),
+  ...p.custom.filter((c) => c.zone === m.id).map((c) => ({ id: c.id, tr: c.text, en: c.text })),
+]
 const count = (items) => items.filter((k) => p.checked[k.id]).length
 const checks = () => [...ms().flatMap(steps), ...qs()]
 const iconBtn = (a, icon, title, cls = '') =>
@@ -92,7 +109,50 @@ const tabs = () => [
   ['passives', 'Waypoints', T('Pasifler', 'Passives')],
   ['gear', 'Shield', T('Ekipman', 'Gear')],
   ['profile', 'UserRound', T('Karakter', 'Character')],
+  ['craft', 'Hammer', T('Build oluştur', 'Craft a build')],
 ]
+const compare = createCompare({
+  T,
+  E,
+  btn,
+  iconBtn,
+  link,
+  copy,
+  toast,
+  character: () => character,
+  league: () => leagues[p.league],
+  redraw: render,
+})
+const studio = createCraft({
+  T,
+  E,
+  btn,
+  iconBtn,
+  link,
+  mark,
+  toast,
+  modal,
+  download,
+  copy,
+  redraw: render,
+  profile: () => p,
+  context: () => ({ character, native: sourcePlan, inStudio: tab === 'craft' }),
+  go(next, opts = {}) {
+    if (opts.remove)
+      for (const q of db.profiles) {
+        if (q.following === opts.remove) delete q.following
+        for (const key in q.checked) if (key.startsWith('cf-' + opts.remove + '-')) delete q.checked[key]
+      }
+    if (opts.follow) {
+      p.following = opts.follow
+      changeStage(opts.stage)
+    } else if (opts.follow === '') delete p.following
+    tab = next
+    save()
+    render()
+    window.scrollTo(0, 0)
+  },
+})
 function toast(message) {
   $('toast').textContent = message
   clearTimeout(noticeTimer)
@@ -144,7 +204,10 @@ function banner() {
     <button class="profilebutton" data-a="settings">${I('CircleUserRound', 16)} ${E(p.name)}${character?.level || p.level ? ' · Lv. ' + (character?.level || p.level) : ''} ${I('ChevronDown', 13)}</button></div></div>
     <div class="banner-side">${btn('import', T('Build aç', 'Open build'), 'FileUp', 'btn glass')}</div>
   </section>
-  <div class="stagebar">${stageNames.map((v, i) => `<button data-a="stage:${i}" class="${i === p.stage ? 'selected' : ''}" ${i === p.stage ? 'aria-current="step"' : ''}><span class="diamond"></span>${v}</button>`).join('')}</div>`
+  ${campaignStages()}`
+}
+function campaignStages() {
+  return `<div class="stagebar">${stageNames.map((v, i) => `<button data-a="stage:${i}" class="${i === p.stage ? 'selected' : ''}" ${i === p.stage ? 'aria-current="step"' : ''}><span class="diamond"></span>${v}</button>`).join('')}</div>`
 }
 function storyContent() {
   const m = zone()
@@ -172,13 +235,20 @@ function storyContent() {
 }
 function rewardContent() {
   const list = qs()
+  const all = Object.values(quests).flat()
+  const total = (kind) =>
+    all.reduce((sum, q) => sum + (p.checked[q.id] && q.reward.includes(kind) ? parseInt(q.reward, 10) : 0), 0)
+  const stats = all.filter((q) => p.checked[q.id]).length
   return `<div class="area"><div class="row spread"><h2>${act()} · ${T('Ödüller', 'Rewards')}</h2>${labelDone(list)}</div>${bar(count(list), list.length)}
+   <div class="cf-bonuses"><b>${T('Tüm işaretli ödüller', 'All checked rewards')} · ${stats}/${all.length}</b>
+    <div class="row craft-row"><strong>+${total('Spirit')} Spirit</strong><strong>+${total('Weapon Set Passive')} ${T('Silah seti pasifi', 'Weapon set points')}</strong><strong>+${total('Ascendancy')} Ascendancy</strong></div>
+    <small>${T('İşaretlerine göre hesaplanır. Oyundaki değerleri ayrıca kontrol et.', 'Based on your checks. Verify actual totals in game.')}</small></div>
   ${list.map((q) => `<div class="reward">${mark(q.id, `<b>${E(q.zone)}</b><small>${E(q.name)}</small>`, `<strong>${E(q.reward)}</strong><p>${t(q)}</p>`)}${link(q.src, '', 'icon')}</div>`).join('')}</div>`
 }
 function notes() {
   const custom = p.custom.filter((c) => c.stage === p.stage)
-  return `<div class="area"><h2>${act()} · ${T('Notlarım', 'My notes')}</h2><div class="formrow"><input id="newtask" maxlength="200" placeholder="${T('Kendi adımını ekle', 'Add a step')}">${iconBtn('add', 'Plus', T('Ekle', 'Add'), 'border')}</div>
- ${custom.map((c) => `<div class="row spread">${mark(c.id, E(c.text))}${iconBtn('remove:' + c.id, 'Trash2', T('Sil', 'Delete'))}</div>`).join('')}
+  return `<div class="area"><h2>${act()} · ${T('Notlarım', 'My notes')}</h2>${zone() ? `<label class="row cf-pin"><input id="pinzone" type="checkbox"> ${T('Bölgeye sabitle', 'Pin in zone')} · ${E(zone().zone)}</label>` : ''}<div class="formrow"><input id="newtask" maxlength="200" placeholder="${T('Kendi adımını ekle', 'Add a step')}">${iconBtn('add', 'Plus', T('Ekle', 'Add'), 'border')}</div>
+ ${custom.map((c) => `<div class="row spread">${mark(c.id, E(c.text) + (c.zone ? '<small>' + E(ms().find((m) => m.id === c.zone)?.zone) + '</small>' : ''))}${iconBtn('remove:' + c.id, 'Trash2', T('Sil', 'Delete'))}</div>`).join('')}
  <textarea id="notes" rows="5" maxlength="5000" placeholder="${T('Karakter notları', 'Character notes')}">${E(p.note)}</textarea></div>`
 }
 function campaign() {
@@ -188,8 +258,13 @@ function campaign() {
     ['notes', 'NotebookPen', T('Notlar', 'Notes')],
   ]
   const active = !ms().length && section === 'story' ? 'rewards' : section
+  const suggested =
+    log?.act &&
+    log.zone &&
+    zone()?.zone?.replace(/^the /i, '').toLowerCase() !== log.zone.replace(/^the /i, '').toLowerCase()
   return `<section class="panel campaign"><div class="panel-head"><h3>${I('BookOpen', 20)}${T('Kampanya', 'Campaign')}</h3>${labelDone(checks())}</div>
   <div class="subtabs">${sections.map(([id, icon, name]) => btn('section:' + id, name, icon, id === active ? 'active' : '')).join('')}</div>
+  ${suggested ? `<div class="cf-bonuses row spread"><span>${E(log.zone)}</span>${btn('gotoArea', T('Bölgeye git', 'Go to zone'), 'MapPin', 'btn compact')}</div>` : ''}
   ${active === 'notes' ? notes() : active === 'story' ? storyContent() : rewardContent()}</section>`
 }
 function rotation() {
@@ -301,7 +376,8 @@ function gear() {
 }
 function profile() {
   const c = character
-  const plan = sessionPlan || p.plan
+  const following = studio.followed()
+  const plan = following ? null : sessionPlan || p.plan
   let detail = ''
   if (c) {
     const passiveIds = route.slice(0, limits[p.stage]).map(([hash]) => hash)
@@ -315,13 +391,14 @@ function profile() {
     detail = box(
       E(c.name) + ' · ' + E(c.className) + ' · Lv. ' + c.level,
       `<p>${E(c.league)} · ${T('Bu oturumdaki son veri', 'Last session snapshot')}</p>
-    <p>${c.passives.length ? matched.length + '/' + passiveIds.length + ' ' + T('genel rehber pasifi eşleşiyor.', 'general guide passives match.') : T('Pasif verisi yok.', 'No passive data.')}</p>
-    ${!plan && c.passives.length && missing ? txt('Genel rehberdeki ilk eksik hedef · ' + missing[2], 'First missing general checkpoint · ' + missing[2]) : ''}
-    ${c.gems.length && core.length ? txt('Veride görünmeyen beceriler · ', 'Core skills missing from data · ') + core.map((s) => E(s.name)).join(', ') : ''}
+    ${syncedAt && !detached ? '<p><strong>' + T('PoB dosyası izleniyor', 'Watching PoB save') + ' · ' + E(syncedAt) + '</strong></p>' : ''}
+    ${following ? '<p>' + E(following.title) + '</p>' : '<p>' + (c.passives.length ? matched.length + '/' + passiveIds.length + ' ' + T('genel rehber pasifi eşleşiyor.', 'general guide passives match.') : T('Pasif verisi yok.', 'No passive data.')) + '</p>'}
+    ${!following && !plan && c.passives.length && missing ? txt('Genel rehberdeki ilk eksik hedef · ' + missing[2], 'First missing general checkpoint · ' + missing[2]) : ''}
+    ${!following && c.gems.length && core.length ? txt('Veride görünmeyen beceriler · ', 'Core skills missing from data · ') + core.map((s) => E(s.name)).join(', ') : ''}
     ${c.gems.some((name) => name.includes('Branching Fissures')) ? '<p class="warn">Branching Fissures → Rapid Casting</p>' : ''}
     ${c.gems.length ? `<div class="chips">${c.gems.map((s) => `<span class="chip">${E(s)}</span>`).join('')}</div>` : ''}
     ${c.gear.map((g) => `<details><summary>${E(g.slot)} · ${E(g.name)} ${E(g.base === g.name ? '' : g.base)}</summary>${g.mods.map((m) => `<p>${E(m)}</p>`).join('')}</details>`).join('')}
-    ${btn('forget', T('Veriyi temizle', 'Clear snapshot'), 'Trash2')}`,
+    <div class="row craft-row">${btn('draft-character', T('Karakterden build oluştur', 'Build from character'), 'Hammer', 'primary')}${btn('forget', T('Veriyi temizle', 'Clear snapshot'), 'Trash2')}</div>`,
       'UserRound',
     )
   }
@@ -340,7 +417,7 @@ function profile() {
   const prefix = sessionPlan ? 'pinned-' + plan.fingerprint + '-' : 'import-'
   const imported = plan
     ? `<section class="panel">${head(E(plan.name), 'ScrollText', iconBtn('dropplan', 'Trash2', T('Kaldır', 'Remove')))}
-  <div class="pad"><p>${T('İçe aktarılan hedefler', 'Imported targets')} · ${plan.duplicates} ${T('tekrarlı pasif', 'duplicate passives')}</p>
+  <div class="pad">${sourcePlan ? btn('draft-plan', T('Kopyasını düzenle', 'Edit a copy'), 'PenLine', 'btn compact') : ''}<p>${T('İçe aktarılan hedefler', 'Imported targets')} · ${plan.duplicates} ${T('tekrarlı pasif', 'duplicate passives')}</p>
   ${plan.obsolete ? `<p class="warn">Branching Fissures → Rapid Casting</p>` : ''}
   ${plan.missingBridge ? `<p class="warn">${T('Wildsurge’a bağlanan düğüm eksik.', 'Missing connection to Wildsurge.')}</p>` : ''}
   ${[
@@ -354,7 +431,7 @@ function profile() {
     )
     .join('')}</div></section>`
     : ''
-  return `<div class="columns"><div class="stack">${localRoute()}${detail}${imported}
+  return `<div class="columns"><div class="stack">${stale ? '<p class="warn">' + T('PoB dosyasına ulaşılamadı. Tekrar deneniyor.', 'PoB file unavailable. Retrying.') + '</p>' : ''}${following ? '' : localRoute()}${detail}${imported}
  ${box(
    T('Karakteri içe aktar', 'Import character'),
    txt(
@@ -390,11 +467,13 @@ function profile() {
 }
 
 function render() {
+  studio.dispose()
   const last = document.activeElement?.dataset?.key
   document.documentElement.lang = db.lang
   document.body.classList.toggle('mini', mini)
   if (!ms().length && section === 'story') section = 'rewards'
-  const current = { guide, skills: skillPanel, passives, gear, profile }[tab]
+  const current = { guide, skills: skillPanel, passives, gear, profile, craft: studio.render }[tab]
+  const tracked = studio.followed() && tab !== 'craft' && tab !== 'profile'
   app.innerHTML =
     header() +
     `<main class="wrap">${
@@ -405,11 +484,16 @@ function render() {
             tabs().findIndex((a) => a[0] === tab),
             T('Sayfa', 'Page'),
           )}</div>`
-        : banner()
-    }${current()}</main>
- <footer class="wrap"><span>PoeMatic v0.1.1 · ${T('Cihazında saklanır', 'Saved locally')}</span><span>This product isn't affiliated with or endorsed by Grinding Gear Games in any way.</span>${link(repo, 'GitHub')}</footer>`
+        : tab === 'craft' || tracked
+          ? ''
+          : studio.followed()
+            ? campaignStages()
+            : banner()
+    }${tracked ? studio.followedView(tab, campaign, mini ? '' : campaignStages(), tab === 'gear' ? compare.render() : '') : (tab === 'gear' ? compare.render() : '') + current()}</main>
+ <footer class="wrap"><span>PoeMatic v0.2.0 · ${T('Cihazında saklanır', 'Saved locally')}</span><span>This product isn't affiliated with or endorsed by Grinding Gear Games in any way.</span>${link('https://hikan-teki.github.io/PoeMatic/showcase/', T('Tanıtım', 'Product tour'))}${link(repo, 'GitHub')}</footer>`
+  if (tab === 'craft') studio.after()
   if (last) app.querySelector('[data-key="' + CSS.escape(last) + '"]')?.focus({ preventScroll: true })
-  if (!mini) {
+  if (!mini && tab !== 'craft') {
     const el = app.querySelector('.stagebar .selected')
     el.parentElement.scrollLeft =
       el.offsetLeft - el.parentElement.offsetLeft - (el.parentElement.clientWidth - el.clientWidth) / 2
@@ -452,7 +536,7 @@ function patch() {
   )
 }
 function download(name, data) {
-  const url = URL.createObjectURL(new Blob([JSON.stringify(data, null, 2)], { type: 'application/json' }))
+  const url = URL.createObjectURL(new Blob([JSON.stringify(data)], { type: 'application/json' }))
   const a = document.createElement('a')
   a.download = name
   a.href = url
@@ -462,6 +546,9 @@ function download(name, data) {
   setTimeout(() => URL.revokeObjectURL(url), 60000)
 }
 function switchProfile(index) {
+  compare.clear()
+  stopCompanion()
+  sourcePlan = null
   sessionPlan = null
   stopLog()
   character = null
@@ -490,7 +577,7 @@ function restore(data) {
     throw Error()
   const q = { ...fresh(), name: data.name.slice(0, 36) || 'Oracle', stage: data.stage }
   for (const [id, done] of Object.entries(data.checked || {}))
-    if (/^[\w-]{1,120}$/.test(id) && !id.startsWith('import-') && done === true) q.checked[id] = true
+    if (/^[\w-]{1,120}$/.test(id) && !/^(import-|cf-|pinned-)/.test(id) && done === true) q.checked[id] = true
   for (const st of stages) if (story[st].some((x) => x.id === data.zones?.[st])) q.zones[st] = data.zones[st]
   for (const item of (data.custom || []).slice(0, 500))
     if (
@@ -499,13 +586,20 @@ function restore(data) {
       Number.isInteger(item.stage) &&
       typeof item.text === 'string'
     )
-      q.custom.push({ id: item.id, text: item.text.slice(0, 200), stage: item.stage })
+      q.custom.push({
+        id: item.id,
+        text: item.text.slice(0, 200),
+        stage: item.stage,
+        ...(story[stages[item.stage]].some((m) => m.id === item.zone) ? { zone: item.zone } : {}),
+      })
   if (Number.isInteger(data.level) && data.level >= 0 && data.level <= 100) q.level = data.level
   if (Number.isInteger(data.league) && leagues[data.league]) q.league = data.league
   q.note = String(data.note ?? '').slice(0, 5000)
   addProfile(q)
 }
 function clearImported() {
+  stopCompanion()
+  sourcePlan = null
   if (sessionPlan) {
     sessionPlan = null
     return
@@ -514,6 +608,8 @@ function clearImported() {
   for (const key of Object.keys(p.checked)) if (key.startsWith('import-')) delete p.checked[key]
 }
 function useCharacter(snapshot) {
+  compare.clear()
+  stopCompanion()
   character = snapshot
   tab = 'profile'
   p.level = character.level
@@ -549,7 +645,12 @@ async function openLog() {
       stamp = f.lastModified
       if (JSON.stringify(log) === JSON.stringify(next)) return
       log = next
-      if (tab === 'profile' && !document.querySelector('textarea:focus')) render()
+      if (
+        (tab === 'profile' || tab === 'guide') &&
+        !dialog.open &&
+        !document.querySelector('textarea:focus,input:focus,select:focus')
+      )
+        render()
       else if (log.zone) toast(log.zone)
     } catch {
       if (watch?.handle === handle) {
@@ -586,7 +687,9 @@ $('upload').onchange = async (e) => {
       const text = (await file.text()).trim()
       if (fileMode === 'restore') restore(JSON.parse(text))
       if (fileMode === 'import') {
-        const data = inspectPlan(JSON.parse(text))
+        const raw = JSON.parse(text)
+        if (raw?.format === 'poematic-build-1') return studio.openPreview(raw)
+        const data = inspectPlan(raw)
         if (
           (p.plan || sessionPlan) &&
           !confirm(T('Açık plan ve plan tikleri değiştirilsin mi?', 'Replace the open plan and its checks?'))
@@ -594,6 +697,8 @@ $('upload').onchange = async (e) => {
           return
         sessionPlan = null
         clearImported()
+        sourcePlan = raw
+        delete p.following
         p.plan = data
         tab = 'profile'
       }
@@ -652,7 +757,7 @@ document.addEventListener('keydown', (e) => {
 async function copy(value) {
   try {
     await navigator.clipboard.writeText(value)
-    toast(T('Kopyalandı', 'Copied') + ' · ' + value)
+    toast(T('Kopyalandı', 'Copied') + (value.length < 75 ? ' · ' + value : ''))
   } catch {
     modal(T('Kopyala', 'Copy'), `<input id="manual" readonly value="${E(value)}">`)
     $('manual').select()
@@ -664,6 +769,19 @@ document.addEventListener('click', async (e) => {
   const [a, v] = action.split(':')
   try {
     switch (a) {
+      case 'compare':
+        return compare.action(v)
+      case 'craft':
+        await studio.action(action.slice(6))
+        return
+      case 'draft-character':
+        tab = 'craft'
+        await studio.action('character')
+        break
+      case 'draft-plan':
+        await studio.action('linked')
+        tab = 'craft'
+        break
       case 'reload':
         return location.reload()
       case 'close':
@@ -707,7 +825,12 @@ document.addEventListener('click', async (e) => {
       case 'add': {
         const text = $('newtask').value.trim()
         if (!text || p.custom.length >= 500) return
-        p.custom.push({ id: 'my-' + crypto.randomUUID(), stage: p.stage, text })
+        p.custom.push({
+          id: 'my-' + crypto.randomUUID(),
+          stage: p.stage,
+          text,
+          ...($('pinzone')?.checked ? { zone: zone().id } : {}),
+        })
         break
       }
       case 'remove':
@@ -736,15 +859,17 @@ document.addEventListener('click', async (e) => {
         }
         break
       case 'backup': {
-        const { plan, ...rest } = p
-        rest.checked = Object.fromEntries(Object.entries(p.checked).filter(([k]) => !k.startsWith('import-')))
+        const { plan, following, ...rest } = p
+        rest.checked = Object.fromEntries(
+          Object.entries(p.checked).filter(([k]) => !/^(import-|cf-|pinned-)/.test(k)),
+        )
         return download('PoeMatic.json', { format: 'poematic-1', ...rest })
       }
       case 'native':
         download('PM ' + (p.stage + 1) + ' - ' + act() + '.build', nativePlan(p.stage, db.lang))
         return toast(T('Hedef klasör', 'Destination') + ' · Documents/My Games/Path of Exile 2/BuildPlanner')
       case 'import':
-        return choose(a, '.build')
+        return choose(a, '.build,.poematic.json')
       case 'restore':
         return choose(a, '.json')
       case 'snapshot':
@@ -757,6 +882,8 @@ document.addEventListener('click', async (e) => {
         useCharacter(await parsePob($('pob').value.trim()))
         break
       case 'forget':
+        compare.clear()
+        stopCompanion()
         character = null
         break
       case 'login':
@@ -803,8 +930,20 @@ document.addEventListener('click', async (e) => {
   }
 })
 host?.addEventListener('message', async ({ data }) => {
+  if (detached && (data.pobXml || data.companion)) return
+  if (data.companion === 'unavailable') {
+    stale = true
+    toast(
+      T(
+        'Yerel dosya okunamadı. Son veriyi koruyup tekrar deneyeceğim.',
+        'Local save unavailable. Keeping last snapshot and retrying.',
+      ),
+    )
+    return
+  }
   if (data.pobXml) {
     const dest = p
+    const id = ++seq
     try {
       const snapshot = await parsePob(data.pobXml)
       const plan = data.planner && inspectPlan(JSON.parse(data.planner))
@@ -814,10 +953,20 @@ host?.addEventListener('message', async ({ data }) => {
           x.toString(16).padStart(2, '0'),
         ).join('')
       }
-      if (dest !== p) return
+      if (dest !== p || detached || id !== seq) return
+      stale = false
+      sourcePlan = data.planner && JSON.parse(data.planner)
       sessionPlan = plan
+      const repeat = !!syncedAt
+      syncedAt = new Date().toLocaleTimeString()
       character = snapshot
-      render()
+      if (
+        !dialog.open &&
+        !document.querySelector('textarea:focus,input:focus,select:focus') &&
+        (tab !== 'craft' || document.querySelector('.cf-shelf'))
+      )
+        render()
+      if (repeat) toast(T('PoB dosyasından güncellendi', 'Refreshed from PoB save'))
     } catch {
       invalid()
     }
@@ -850,6 +999,8 @@ host?.addEventListener('message', async ({ data }) => {
   render()
 })
 render()
+window.addEventListener('hashchange', studio.openHash)
+studio.openHash()
 host?.postMessage('auth-status')
 if (!host && 'serviceWorker' in navigator && location.protocol === 'https:')
   navigator.serviceWorker

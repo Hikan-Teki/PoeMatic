@@ -43,12 +43,23 @@ function addPassive(out, id) {
 function addGem(out, value) {
   const name = clean(value).replace(/ Support$/i, '')
   if (name && out.gems.length < MAX_GEMS && !out.gems.includes(name)) out.gems.push(name)
+  return name
 }
 
-function readGem(out, gem, depth = 0) {
+// Preserve socket group boundaries in memory for the explicit "from character" action.
+const sockets = new WeakMap()
+export const socketGroups = (snapshot) => sockets.get(snapshot) || []
+function group(out, names) {
+  if (!sockets.has(out)) sockets.set(out, [])
+  if (names.length && sockets.get(out).length < MAX_GEMS) sockets.get(out).push(names)
+}
+
+function readGem(out, gem, depth = 0, names = []) {
   if (!gem || depth > 2 || out.gems.length >= MAX_GEMS) return
-  addGem(out, gem.typeLine || gem.baseType || gem.gemSkill || gem.name)
-  for (const child of array(gem.socketedItems, 8)) readGem(out, child, depth + 1)
+  const name = addGem(out, gem.typeLine || gem.baseType || gem.gemSkill || gem.name)
+  if (name) names.push(name)
+  for (const child of array(gem.socketedItems, 8)) readGem(out, child, depth + 1, names)
+  if (!depth) group(out, names)
 }
 
 // GGG ItemMod is an object in the current API. Rune and enchant mods are strings.
@@ -197,9 +208,13 @@ export async function parsePob(text) {
   const skills = activeSet(children(root, 'Skills')[0], 'SkillSet')
   for (const skill of children(skills, 'Skill')) {
     if (attr(skill, 'enabled') === 'false' || attr(skill, 'removed') === 'true') continue
+    const names = []
     for (const gem of children(skill, 'Gem')) {
-      if (attr(gem, 'enabled') !== 'false') addGem(out, attr(gem, 'nameSpec'))
+      if (attr(gem, 'enabled') === 'false') continue
+      const name = addGem(out, attr(gem, 'nameSpec'))
+      if (name) names.push(name)
     }
+    group(out, names)
   }
   const items = children(root, 'Items')[0]
   const byId = new Map(children(items, 'Item').map((item) => [attr(item, 'id'), item]))

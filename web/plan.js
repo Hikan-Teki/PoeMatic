@@ -1,5 +1,6 @@
 import { route, oracle, gemIDs, alternate } from './ids.js'
 import { skills } from './skills.js'
+import { gems as allGems, supports as allSupports, passives as allNodes, passivesFor } from './catalog.js'
 
 export const stages = ['a1', 'a2', 'a3', 'a4', 'a5', 'a6', 'maps', 'end']
 export const stageNames = ['Act 1', 'Act 2', 'Act 3', 'Act 4', 'Act 5', 'Act 6', 'Maps', 'Endgame']
@@ -204,6 +205,8 @@ export function nativePlan(index, lang = 'tr') {
 }
 
 const gemLabel = new Map(Object.entries(gemIDs).map(([name, id]) => [id, name]))
+for (const item of [...allGems, ...allSupports]) gemLabel.set(item.id, item.name)
+const nodeCatalog = new Map(allNodes.map((node) => [node.id, node]))
 const labels = new Map(
   [...route, ...oracle]
     .filter((row) => row[2])
@@ -239,7 +242,7 @@ export function inspectPlan(data) {
   const hints = new Map(
     arr(data.passives, 500).map((node) => [readId(node), limitString(node.additional_text ?? '', 1000)]),
   )
-  const known = new Map([...route, ...oracle].map(([hash, id]) => [id, hash]))
+  const names = new Map(passivesFor(data.ascendancy).map((node) => [node.id, node.name]))
   const gems = arr(data.skills, 60).map((g) => ({
     name: asGem(g),
     links: arr(g.support_skills, 12).map(asGem),
@@ -255,8 +258,8 @@ export function inspectPlan(data) {
     gems,
     gear,
     duplicates: passives.length - ids.size,
-    passives: [...ids].map((id) => labels.get(id) || id),
-    nodes: [...ids].map((id) => ({ hash: known.get(id) || 0, hint: hints.get(id) })),
+    passives: [...ids].map((id) => names.get(id) || labels.get(id) || nodeCatalog.get(id)?.name || id),
+    nodes: [...ids].map((id) => ({ hash: nodeCatalog.get(id)?.hash || 0, hint: hints.get(id) })),
     obsolete: gems.some((g) => g.links.some((x) => x.startsWith('Branching Fissures'))),
     missingBridge: ids.has('passive_keystone_wildsurge_incantation') && !ids.has('intelligence76'),
   }

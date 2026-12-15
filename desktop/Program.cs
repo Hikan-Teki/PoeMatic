@@ -5,6 +5,7 @@ using System.Drawing;
 using System.Globalization;
 using System.IO;
 using System.Runtime.InteropServices;
+using System.Threading;
 using System.Threading.Tasks;
 using System.Windows.Forms;
 using Microsoft.Web.WebView2.Core;
@@ -60,6 +61,8 @@ namespace PoeMatic
         private readonly Label notice;
         private readonly Func<string, string> selectExportPath;
         private readonly CharacterSession account = new CharacterSession();
+        private CancellationTokenSource companion;
+        private bool detached;
         private bool registered, mini, wasMaximized;
         private Rectangle previousBounds;
 
@@ -91,27 +94,44 @@ namespace PoeMatic
                 area.Top + (area.Height - size.Height) / 2, size.Width, size.Height));
         }
 
-        internal static string ReadCompanion(string documents, string[] args)
+        private async void FollowCompanion(CoreWebView2 core, string documents, string[] arguments)
         {
-            if (args == null || args.Length < 2 || args.Length > 3 || args[0] != "--companion") return null;
-            string ReadLocal(string folder, string name, string extension, int limit)
+            if (detached) return;
+            CompanionFeed feed;
+            try { feed = CompanionFeed.Open(documents, arguments); }
+            catch (InvalidDataException)
             {
-                if (name.Length < 1 || name.Length > 220 || name.IndexOfAny(Path.GetInvalidFileNameChars()) >= 0 ||
-                    !name.EndsWith(extension, StringComparison.OrdinalIgnoreCase) ||
-                    System.Text.RegularExpressions.Regex.IsMatch(name, @"^(CON|PRN|AUX|NUL|LPT\d|COM\d)\.", System.Text.RegularExpressions.RegexOptions.IgnoreCase))
-                    throw new InvalidDataException();
-                var path = Path.Combine(documents, folder, name);
-                var file = new FileInfo(path);
-                if (!file.Exists || file.Length > limit || (file.Attributes & FileAttributes.ReparsePoint) != 0)
-                    throw new InvalidDataException();
-                return File.ReadAllText(path);
+                Warn(Program.Localize("Kısayoldaki dosya adlarını kontrol et.",
+                    "Check the file names in the shortcut."));
+                return;
             }
-            var xml = ReadLocal(@"Path of Building (PoE2)\Builds", args[1], ".xml", 4194304);
-            var plan = args.Length == 3 ? ReadLocal(@"My Games\Path of Exile 2\BuildPlanner", args[2], ".build", 524288) : null;
-            return Newtonsoft.Json.JsonConvert.SerializeObject(new { pobXml = xml, planner = plan });
+            if (feed == null) return;
+            companion?.Cancel();
+            using (var source = new CancellationTokenSource())
+            {
+                companion = source;
+                try
+                {
+                    while (!source.IsCancellationRequested)
+                    {
+                        var message = await Task.Run(feed.Poll, source.Token);
+                        if (source.IsCancellationRequested || IsDisposed || !IsApp(core.Source)) return;
+                        if (message != null) core.PostWebMessageAsJson(message);
+                        await Task.Delay(feed.Delay, source.Token);
+                    }
+                }
+                catch (OperationCanceledException) when (source.IsCancellationRequested) { }
+                catch (Exception)
+                {
+                    if (!source.IsCancellationRequested && !IsDisposed)
+                        Warn(Program.Localize("Yerel dosya takibi durdu. Kısayolu yeniden aç.",
+                            "Local file refresh stopped. Reopen the shortcut."));
+                }
+                finally { if (companion == source) companion = null; }
+            }
         }
 
-        internal async Task InitializeAsync(string app, string profile, string[] arguments = null)
+        internal async Task InitializeAsync(string app, string profile, string[] arguments = null, string documents = null)
         {
             var index = Path.Combine(app, "index.html");
             if (!File.Exists(index)) throw new FileNotFoundException(index);
@@ -128,7 +148,11 @@ namespace PoeMatic
             core.Settings.IsPasswordAutosaveEnabled = false;
             core.Settings.IsGeneralAutofillEnabled = false;
             core.Settings.IsStatusBarEnabled = false;
-            core.NavigationStarting += (s, e) => e.Cancel = !IsApp(e.Uri);
+            core.NavigationStarting += (s, e) =>
+            {
+                e.Cancel = !IsApp(e.Uri);
+                if (!e.Cancel) companion?.Cancel();
+            };
             core.FrameNavigationStarting += (s, e) => e.Cancel = true;
             core.LaunchingExternalUriScheme += (s, e) => e.Cancel = true;
             core.NewWindowRequested += OpenExternal;
@@ -139,6 +163,7 @@ namespace PoeMatic
                     !e.WebMessageAsJson.StartsWith("\"", StringComparison.Ordinal)) return;
                 var command = e.TryGetWebMessageAsString();
                 if (command == "toggle-mini") { ToggleMini(); return; }
+                if (command == "companion-stop") { detached = true; companion?.Cancel(); return; }
                 var response = await account.HandleAsync(command);
                 if (response != null && !IsDisposed && IsApp(core.Source)) core.PostWebMessageAsJson(response);
             };
@@ -147,16 +172,7 @@ namespace PoeMatic
                 if (e.IsSuccess && IsApp(core.Source))
                 {
                     SendMode();
-                    try
-                    {
-                        var input = ReadCompanion(Environment.GetFolderPath(Environment.SpecialFolder.MyDocuments), arguments);
-                        if (input != null) core.PostWebMessageAsJson(input);
-                    }
-                    catch (Exception)
-                    {
-                        Warn(Program.Localize("Yerel dosya açılamadı. Karakter sekmesinden seçebilirsin.",
-                            "Could not open local files. Select them in the Character tab."));
-                    }
+                    FollowCompanion(core, documents ?? Environment.GetFolderPath(Environment.SpecialFolder.MyDocuments), arguments);
                 }
                 else if (e.WebErrorStatus != CoreWebView2WebErrorStatus.OperationCanceled)
                     Warn(Program.Localize("Rehber yüklenemedi.", "The guide could not load.") + " " + e.WebErrorStatus);
@@ -290,7 +306,11 @@ namespace PoeMatic
 
         protected override void Dispose(bool disposing)
         {
-            if (disposing) account.Dispose();
+            if (disposing)
+            {
+                companion?.Cancel();
+                account.Dispose();
+            }
             base.Dispose(disposing);
         }
 

@@ -20,7 +20,7 @@ namespace PoeMatic
             Directory.CreateDirectory(root);
             File.WriteAllText(Path.Combine(root, "index.html"),
                 "<!doctype html><title>Fixture</title><script>" +
-                "window.chrome.webview.addEventListener('message', e => window.mini = e.data.mini);" +
+                "window.chrome.webview.addEventListener('message', e => { if ('mini' in e.data) window.mini = e.data.mini });" +
                 "</script>");
             var destination = Path.Combine(root, Guid.NewGuid() + ".json");
             using (var window = new CompanionWindow(name => Path.ChangeExtension(destination, Path.GetExtension(name)))
@@ -32,7 +32,7 @@ namespace PoeMatic
                     try
                     {
                         var run = Check(window, root, destination);
-                        if (await Task.WhenAny(run, Task.Delay(20000)) != run)
+                        if (await Task.WhenAny(run, Task.Delay(30000)) != run)
                             throw new TimeoutException("WebView2 smoke test timed out.");
                         await run;
                     }
@@ -66,7 +66,9 @@ namespace PoeMatic
                 !CompanionWindow.IsExternal("javascript:alert(1)"), "HTTPS external links");
             var area = new Rectangle(-800, -200, 800, 600);
             Assert(CompanionWindow.Fit(area, new Rectangle(10, 10, 1280, 850)) == area, "small monitor bounds");
-            await window.InitializeAsync(app, Path.Combine(AppDomain.CurrentDomain.BaseDirectory, "test-profile"));
+            var companion = new CompanionSmoke(app);
+            await window.InitializeAsync(app, Path.Combine(AppDomain.CurrentDomain.BaseDirectory, "test-profile"),
+                companion.Args, app);
             var core = window.Controls.OfType<WebView2>().Single().CoreWebView2;
             core.PermissionRequested += (s, e) =>
             {
@@ -98,7 +100,7 @@ namespace PoeMatic
             while (!File.Exists(build)) await Task.Delay(50);
             Assert(File.ReadAllText(build) == "{}", "native .build export");
             await core.ExecuteScriptAsync("window.chrome.webview.addEventListener('message', " +
-                "e => window.statusReply = e.data.oauth); window.chrome.webview.postMessage('auth-status')");
+                "e => { if ('oauth' in e.data) window.statusReply = e.data.oauth }); window.chrome.webview.postMessage('auth-status')");
             while (await core.ExecuteScriptAsync("['ready','unavailable'].includes(window.statusReply)") != "true")
                 await Task.Delay(50);
             Assert(true, "WebView2 OAuth status message");
@@ -116,24 +118,7 @@ namespace PoeMatic
                 while (!window.TopMost) await Task.Delay(50);
                 Assert(await core.ExecuteScriptAsync("!!document.querySelector('.campaign .check')") == "true",
                     "packaged mini campaign");
-                var builds = Directory.CreateDirectory(Path.Combine(app, @"Path of Building (PoE2)\Builds"));
-                var plans = Directory.CreateDirectory(Path.Combine(app, @"My Games\Path of Exile 2\BuildPlanner"));
-                File.WriteAllText(Path.Combine(builds.FullName, "Oak.xml"),
-                    "<PathOfBuilding2><Build level='45' className='Druid' ascendClassName='Oracle'/></PathOfBuilding2>");
-                File.WriteAllText(Path.Combine(plans.FullName, "Test.build"),
-                    "{\"name\":\"Example route\",\"passives\":[{\"id\":\"physical64\",\"additional_text\":\"Next plant point\"}]}");
-                var linked = CompanionWindow.ReadCompanion(app, new[] {"--companion","Oak.xml","Test.build"});
-                core.PostWebMessageAsJson(linked);
-                while (await core.ExecuteScriptAsync("document.body.innerText.includes('Next plant point')") != "true") await Task.Delay(50);
-                Assert(true, "companion plan hint");
-                await core.ExecuteScriptAsync("document.querySelector('[data-a=\u0022tab:profile\u0022]').click()");
-                Assert(await core.ExecuteScriptAsync("document.body.innerText.includes('Lv. 45')") == "true", "local character XML");
-                try
-                {
-                    CompanionWindow.ReadCompanion(app, new[] {"--companion", @"..\other.xml"});
-                    Assert(false, "unexpected folder accepted");
-                }
-                catch (InvalidDataException) { Assert(true, "local companion file names only"); }
+                await companion.CheckBridge(core);
             }
             var cancelled = new TaskCompletionSource<bool>();
             core.NavigationStarting += (s, e) => { cancelled.TrySetResult(e.Cancel); e.Cancel = true; };

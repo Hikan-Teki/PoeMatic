@@ -1,0 +1,139 @@
+.pm-map {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr);
+  overflow: hidden;
+  border-radius: 10px;
+  border: 1px solid var(--line);
+  background: var(--deep);
+}
+.pm-map-tools,
+.pm-map-tabs,
+.pm-map-buttons,
+.pm-map-status {
+  display: flex;
+  align-items: center;
+  gap: 4px;
+  min-width: 0;
+}
+.pm-map-tools,
+.pm-map-status {
+  padding: 6px 9px;
+  background: var(--panel);
+  flex-wrap: wrap;
+}
+.pm-map-tools {
+  justify-content: space-between;
+  border-bottom: 1px solid var(--line);
+}
+.pm-map-tools button {
+  font-size: 12px;
+  line-height: 1.2;
+  height: 30px;
+  min-width: 0;
+  gap: 6px;
+  border-radius: 6px;
+  color: var(--dim);
+  padding: 0 8px;
+  justify-content: center;
+}
+.pm-map-tabs span,
+.pm-map-info {
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+.pm-map-tabs small {
+  font-size: 11px;
+  color: inherit;
+  font-variant-numeric: tabular-nums;
+  opacity: 0.85;
+}
+.pm-map-buttons button {
+  width: 30px;
+  padding: 0;
+}
+.pm-map-tools button:hover {
+  color: var(--txt);
+  background: var(--soft);
+}
+.pm-map-tools button[aria-pressed='true'] {
+  color: var(--jade);
+  background: #78d6b115;
+  font-weight: 600;
+}
+.pm-map-stage {
+  position: relative;
+  height: 270px;
+  background: radial-gradient(ellipse at 42% 50%, #15272c, #0c1419 70%);
+}
+.pm-map canvas {
+  display: block;
+  width: 100%;
+  height: 100%;
+  cursor: grab;
+  touch-action: none;
+}
+.pm-map canvas:active {
+  cursor: grabbing !important;
+}
+.pm-map canvas:focus-visible {
+  outline: 2px solid var(--jade);
+  outline-offset: -2px;
+}
+.pm-map-tooltip {
+  position: absolute;
+  width: max-content;
+  max-width: calc(100% - 10px);
+  padding: 7px 11px;
+  pointer-events: none;
+  font-size: 12px;
+  line-height: 1.5;
+  border-radius: 7px;
+  border: 1px solid #45565b;
+  box-shadow: 0 5px 18px #0007;
+  background: #10161bf7;
+  color: var(--txt);
+}
+.pm-map-tooltip small {
+  display: block;
+  font-size: 11px;
+}
+.pm-map-tooltip .pm-effect {
+  color: var(--jade);
+  white-space: normal;
+  overflow: hidden;
+  max-height: 6em;
+}
+.pm-map-status {
+  gap: 12px;
+  border-top: 1px solid var(--line);
+  font-size: 11px;
+  color: var(--dim);
+}
+.pm-map-picked,
+.pm-map-route {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  font-weight: 550;
+  font-variant-numeric: tabular-nums;
+}
+.pm-map-picked {
+  color: var(--jade);
+}
+.pm-map-route {
+  color: var(--gold);
+}
+.pm-map-picked::before,
+.pm-map-route::before {
+  content: '';
+  width: 14px;
+  border-top: 2px solid;
+}
+.pm-map-route::before {
+  border-top-style: dashed;
+}
+.pm-map-info {
+  flex: 1 1 130px;
+  text-align: right;
+}

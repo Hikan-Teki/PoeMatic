@@ -5,9 +5,11 @@ import sharp from 'sharp'
 import { nativePlan, stages, stageNames } from '../web/plan.js'
 const dir = 'dist/'
 await mkdir(dir, { recursive: true })
-await Promise.all(
-  ['index.html', 'styles.css', 'assets/pm.svg'].map((f) => copyFile('web/' + f, dir + f.split('/').pop())),
+await Promise.all(['index.html', 'assets/pm.svg'].map((f) => copyFile('web/' + f, dir + f.split('/').pop())))
+const styles = await Promise.all(
+  ['styles', 'craft', 'craft-map', 'compare'].map((name) => readFile('web/' + name + '.css', 'utf8')),
 )
+await writeFile(dir + 'styles.css', styles.join('\n'))
 await build({
   entryPoints: ['web/app.js'],
   bundle: true,
@@ -51,7 +53,11 @@ await writeFile(
   }),
 )
 await writeFile(dir + '.nojekyll', '')
-const assets = (await readdir(dir)).filter((p) => p !== 'sw.js' && !p.startsWith('.')).sort()
+const assets = (await readdir(dir, { withFileTypes: true }))
+  .filter((p) => p.isFile())
+  .map((p) => p.name)
+  .filter((p) => p !== 'sw.js' && !p.startsWith('.'))
+  .sort()
 const hash = createHash('sha256')
 for (const p of assets) hash.update(await readFile(dir + p))
 const cacheId = 'poematic-' + hash.digest('hex').slice(0, 14)

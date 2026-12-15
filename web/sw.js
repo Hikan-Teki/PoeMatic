@@ -11,6 +11,8 @@ self.addEventListener('activate', (e) =>
 )
 self.addEventListener('fetch', (e) => {
   if (e.request.method !== 'GET' || !e.request.url.startsWith(self.registration.scope)) return
+  const relative = e.request.url.slice(self.registration.scope.length)
+  if (relative.split(/[/?#]/, 1)[0] === 'showcase') return
   const file =
     e.request.mode === 'navigate' ? 'index.html' : e.request.url.slice(self.registration.scope.length)
   if (ASSETS.includes(file))

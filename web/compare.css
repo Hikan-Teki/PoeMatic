@@ -1,0 +1,104 @@
+.compare-panel {
+  margin-bottom: 18px;
+  container: item-check / inline-size;
+}
+.compare-panel .panel-head,
+.compare-panel .row {
+  flex-wrap: wrap;
+}
+.compare-panel .panel-head {
+  padding-block: 10px;
+}
+.compare-layout,
+.compare-form,
+.compare-result {
+  display: grid;
+  gap: 12px;
+  align-items: start;
+  min-width: 0;
+  overflow-wrap: anywhere;
+}
+.compare-form label {
+  min-width: 0;
+  color: var(--dim);
+  font-size: 13px;
+}
+.compare-form :is(select, input, textarea) {
+  margin: 7px 0 0;
+  width: 100%;
+}
+.compare-form textarea {
+  font:
+    12px/1.6 Consolas,
+    monospace;
+}
+.compare-result {
+  border-top: 1px solid var(--line);
+  padding-top: 16px;
+  gap: 8px;
+}
+.compare-result b {
+  color: var(--gold);
+}
+.compare-result p,
+.compare-result p + p,
+.compare-result p + .row {
+  margin: 0;
+  font-size: 12.5px;
+}
+.compare-result table {
+  width: 100%;
+  border-spacing: 0;
+  font-size: 13px;
+  font-variant-numeric: tabular-nums;
+  text-align: right;
+}
+.compare-result th,
+.compare-result td {
+  border-bottom: 1px solid var(--line);
+  padding: 5px 3px;
+  font-weight: 500;
+  white-space: nowrap;
+}
+.compare-result thead th {
+  color: var(--dim);
+  font-size: 11px;
+}
+.compare-result th:first-child {
+  text-align: left;
+  white-space: normal;
+}
+.compare-result .gain {
+  color: var(--jade);
+}
+.compare-result a {
+  max-width: 100%;
+}
+@container item-check (max-width: 340px) {
+  .compare-panel h3 svg {
+    display: none;
+  }
+}
+@container item-check (min-width: 760px) {
+  .compare-layout:has(.compare-result) {
+    grid-template-columns: minmax(0, 2fr) minmax(0, 3fr);
+    gap: 24px;
+  }
+  .compare-result {
+    border-top: 0;
+    padding-top: 0;
+    padding-left: 24px;
+    border-left: 1px solid var(--line);
+  }
+  .compare-layout:has(.compare-result) textarea {
+    min-height: 165px;
+  }
+  .compare-layout:not(:has(.compare-result)) .compare-form {
+    grid-template-columns: minmax(0, 3fr) minmax(0, 2fr);
+    column-gap: 24px;
+    align-items: center;
+  }
+  .compare-layout:not(:has(.compare-result)) .compare-form label:first-child {
+    grid-row: span 2;
+  }
+}

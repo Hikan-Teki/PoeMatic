@@ -1,0 +1,133 @@
+// Generate the offline lookup from pinned public data. Lua is parsed as text, never executed.
+import assert from 'node:assert/strict'
+import { createHash } from 'node:crypto'
+import { readFileSync, writeFileSync } from 'node:fs'
+
+const [treePath = '.tmp/official-catalog-tree.json', gemPath = '.tmp/gems.lua'] = process.argv.slice(2)
+function readPinned(path, digest) {
+  const file = readFileSync(path)
+  assert.equal(createHash('sha256').update(file).digest('hex'), digest, 'Unexpected revision of ' + path)
+  return file.toString('utf8').replace(/\r\n/g, '\n')
+}
+const tree = JSON.parse(
+  readPinned(treePath, '765bcfa6f95d7361d8f0dbd820a38b32fe0a02ecf616bfbac75eba4b8e0f5966'),
+)
+const source = readPinned(gemPath, 'd9c7d090de75bb19af9b77a2aaf2ad89e5de6c36653a6e8fac894710013b702b')
+const compare = ([a], [b]) => (a < b ? -1 : a > b ? 1 : 0)
+const skills = [],
+  supports = []
+for (const [, block] of source.matchAll(/^\t\["[^"]+"\] = \{\n([\s\S]*?)^\t\},?/gm)) {
+  const tier = Number(block.match(/\bTier = (\d+)/)?.[1])
+  if (!(tier > 0)) continue
+  const name = block.match(/\bname = "([^"]+)"/)?.[1]
+  const id = block.match(/\bgameId = "([^"]+)"/)?.[1]
+  const type = block.match(/\bgemType = "([^"]+)"/)?.[1]
+  assert.ok(name && type && /^Metadata\/Items\/Gems?\//.test(id), 'Malformed gem entry')
+  if (type === 'Support') {
+    const family = block.match(/\bgemFamily = "([^"]+)"/)?.[1] || name
+    supports.push([name, id, tier, family])
+  } else {
+    skills.push([name, id, tier, type, /\bmeta = true/.test(block)])
+  }
+}
+skills.sort(compare)
+supports.sort(compare)
+
+const nodes = Object.values(tree.nodes)
+const usable = nodes.filter((node) => node.id && node.name && !node.isMastery && !node.isBlighted)
+const hashes = new Set(usable.map((node) => node.skill))
+const coordinates = ({ x, y }) => [Math.round(x), Math.round(y)]
+const overrides = []
+const classes = []
+const label = (text) => text.replace(/\[(?:[^\]|]+\|)?([^\]]+)\]/g, '$1')
+// Adjacent small nodes often have identical stats. Store each line once, including class overrides.
+const statIndex = new Map()
+function statRefs(node) {
+  return node.stats.map((text) => {
+    const line = label(text)
+      .replace(/<underline>\{([^{}]+)\}/g, '$1')
+      .replace(/\s+/g, ' ')
+      .trim()
+    assert.ok(line && !/[\[\]{}<>]/.test(line), 'Unexpected stat markup for ' + node.id)
+    if (!statIndex.has(line)) statIndex.set(line, statIndex.size)
+    return statIndex.get(line)
+  })
+}
+function addOverrides(key, pairs = {}) {
+  for (const [hash, effect] of Object.entries(pairs)) {
+    if (!hashes.has(+hash)) continue
+    const node = tree.skillOverrides[effect]
+    overrides.push([key, +hash, label(node.name), statRefs(node)])
+  }
+}
+for (const [index, base] of tree.classes.entries()) {
+  const start = nodes.find((node) => node.classStartIndex?.includes(index))
+  addOverrides(base.name, base.overridePairs)
+  for (const asc of base.ascendancies) {
+    if (!asc.name) continue
+    // Abyssal Lich is expressed as overrides on Lich's topology in the GGG export.
+    const branch = asc.id === 'Witch3b' ? 'Witch3' : asc.id
+    const origin = nodes.find((node) => node.isAscendancyStart && node.ascendancyId === branch)
+    assert.ok(origin && start, 'Missing start for ' + asc.id)
+    classes.push({
+      name: asc.name,
+      id: asc.id,
+      base: base.name,
+      start: start.skill,
+      ascendancyStart: origin.skill,
+      x: Math.round(start.x),
+      y: Math.round(start.y),
+      ascendancyX: Math.round(origin.x),
+      ascendancyY: Math.round(origin.y),
+      branch,
+    })
+    addOverrides(asc.id, asc.overridePairs)
+  }
+}
+
+const choices = new Map()
+for (const node of usable) {
+  for (const entry of node.variantEffects ?? []) choices.set(entry.effect, node.skill)
+}
+const passives = []
+for (const node of usable) {
+  if (node.classStartIndex || node.isAscendancyStart) continue
+  const kind = node.isKeystone
+    ? 'keystone'
+    : node.isNotable
+      ? 'notable'
+      : node.isJewelSocket
+        ? 'socket'
+        : 'small'
+  const links = [...new Set([...node.out, ...node.in].map(Number).filter((hash) => hashes.has(hash)))]
+  const row = [label(node.name), node.id, node.skill, links, ...coordinates(node), kind, statRefs(node)]
+  const unlock = node.unlockConstraint
+  if (node.ascendancyId || unlock) row.push(node.ascendancyId ?? '')
+  if (unlock) {
+    // Some unlock conditions name an option on a parent passive rather than a separate node.
+    const required = unlock.nodes.map((hash) => (hashes.has(hash) ? hash : choices.get(hash)))
+    assert.ok(
+      required.every((hash) => hashes.has(hash)),
+      'Unknown prerequisite for ' + node.id,
+    )
+    row.push(required)
+  }
+  passives.push(row)
+}
+passives.sort(compare)
+const tables = {
+  skillRows: skills,
+  supportRows: supports,
+  classes,
+  statLines: [...statIndex.keys()],
+  overrides,
+  passiveRows: passives,
+}
+const lines = [
+  '// Generated by tools/create-catalog.mjs. Game data © Grinding Gear Games. See docs/catalog.md.',
+]
+for (const [key, rows] of Object.entries(tables)) {
+  lines.push('export const ' + key + ' = [', ...rows.map((row) => '  ' + JSON.stringify(row) + ','), ']')
+  console.log(key, rows.length)
+}
+writeFileSync('web/catalog-data.js', lines.join('\n') + '\n', 'utf8')
