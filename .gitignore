@@ -1,0 +1,12 @@
+node_modules/
+dist/
+out/
+.tmp/
+desktop/bin/
+desktop/obj/
+*.user
+.DS_Store
+Thumbs.db
+.env*
+*.log
+.vs/
