@@ -4,6 +4,7 @@ using System.Diagnostics;
 using System.Drawing;
 using System.Globalization;
 using System.IO;
+using System.Linq;
 using System.Runtime.InteropServices;
 using System.Threading;
 using System.Threading.Tasks;
@@ -13,6 +14,36 @@ using Microsoft.Web.WebView2.WinForms;
 
 namespace PoeMatic
 {
+    // Both Oracle shortcuts use this preset. Only the source of the PoB save differs.
+    internal sealed class DesktopLaunch
+    {
+        internal bool StartMini { get; }
+        internal bool FollowZones { get; }
+        internal string PlacementFile { get; }
+        internal string[] CompanionArgs { get; }
+
+        internal DesktopLaunch(params string[] arguments)
+        {
+            var mode = arguments.FirstOrDefault();
+            var oracle = mode == "--oracle-overlay";
+            StartMini = oracle || mode == "--mini";
+            FollowZones = oracle;
+            PlacementFile = oracle ? "oracle-mini.json" : "mini.json";
+            CompanionArgs = StartMini ? arguments.Skip(1).ToArray() : arguments;
+        }
+
+        internal CompanionWindow CreateWindow() =>
+            new CompanionWindow(placement: Program.SavedMini(PlacementFile), startMini: StartMini);
+
+        internal Task InitializeAsync(CompanionWindow window)
+        {
+            var app = Path.Combine(AppDomain.CurrentDomain.BaseDirectory, "app");
+            var profile = Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData),
+                "PoeMatic", "WebView2");
+            return window.InitializeAsync(app, profile, CompanionArgs, followZones: FollowZones);
+        }
+    }
+
     internal static class Program
     {
         [STAThread]
@@ -20,17 +51,14 @@ namespace PoeMatic
         {
             Application.EnableVisualStyles();
             Application.SetCompatibleTextRenderingDefault(false);
-            var app = Path.Combine(AppDomain.CurrentDomain.BaseDirectory, "app");
-            var profile = Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData),
-                "PoeMatic", "WebView2");
-
-            using (var window = new CompanionWindow())
+            var launch = new DesktopLaunch(arguments);
+            using (var window = launch.CreateWindow())
             {
                 window.Shown += async (sender, args) =>
                 {
                     try
                     {
-                        await window.InitializeAsync(app, profile, arguments);
+                        await launch.InitializeAsync(window);
                     }
                     catch (Exception ex)
                     {
@@ -47,11 +75,14 @@ namespace PoeMatic
             }
         }
 
+        internal static MiniPlacement SavedMini(string file) => new MiniPlacement(Path.Combine(
+            Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData), "PoeMatic", file));
+
         internal static string Localize(string tr, string en) =>
             CultureInfo.CurrentUICulture.TwoLetterISOLanguageName == "tr" ? tr : en;
     }
 
-    internal sealed class CompanionWindow : Form
+    internal sealed partial class CompanionWindow : Form
     {
         private const int WmHotkey = 0x0312, HotkeyId = 1;
         private const uint CtrlShiftNoRepeat = 0x0002 | 0x0004 | 0x4000;
@@ -62,6 +93,9 @@ namespace PoeMatic
         private readonly Func<string, string> selectExportPath;
         private readonly CharacterSession account = new CharacterSession();
         private CancellationTokenSource companion;
+        private CancellationTokenSource zoneWatch;
+        private readonly Func<ZoneFeed> createZoneFeed;
+        internal event EventHandler CompanionStopped;
         private bool detached;
         private bool registered, mini, wasMaximized;
         private Rectangle previousBounds;
@@ -72,13 +106,18 @@ namespace PoeMatic
         [DllImport("user32.dll")]
         private static extern bool UnregisterHotKey(IntPtr handle, int id);
 
-        internal CompanionWindow(Func<string, string> selectExportPath = null)
+        internal CompanionWindow(Func<string, string> selectExportPath = null, Func<ZoneFeed> createZoneFeed = null,
+            MiniPlacement placement = null, bool startMini = false)
         {
+            this.placement = placement ?? new MiniPlacement(null);
             this.selectExportPath = selectExportPath ?? SelectExportPath;
+            this.createZoneFeed = createZoneFeed ?? (() => new ZoneFeed());
             Text = "PoeMatic";
-            Icon = Icon.ExtractAssociatedIcon(Application.ExecutablePath);
-            BackColor = Color.FromArgb(16, 20, 24);
+            Icon = Icon.ExtractAssociatedIcon(typeof(Program).Assembly.Location);
+            BackColor = TitleBar.Surface;
+            FormBorderStyle = FormBorderStyle.Sizable;
             StartPosition = FormStartPosition.Manual;
+            titleBar = new TitleBar(this);
             view = new WebView2 { Dock = DockStyle.Fill, DefaultBackgroundColor = BackColor, AllowExternalDrop = false };
             notice = new Label
             {
@@ -87,11 +126,14 @@ namespace PoeMatic
             };
             Controls.Add(view);
             Controls.Add(notice);
+            Controls.Add(titleBar);
+            UpdateFrame();
             var area = Screen.FromPoint(Cursor.Position).WorkingArea;
             Location = area.Location;
-            var size = SizeFromClientSize(LogicalToDeviceUnits(new Size(1280, 850)));
+            var size = LogicalToDeviceUnits(new Size(1280, 850));
             Bounds = Fit(area, new Rectangle(area.Left + (area.Width - size.Width) / 2,
                 area.Top + (area.Height - size.Height) / 2, size.Width, size.Height));
+            if (startMini) ToggleMini();
         }
 
         private async void FollowCompanion(CoreWebView2 core, string documents, string[] arguments)
@@ -131,7 +173,41 @@ namespace PoeMatic
             }
         }
 
-        internal async Task InitializeAsync(string app, string profile, string[] arguments = null, string documents = null)
+        // Independent of character import. The page may opt in or stop following,
+        // but cannot supply a path, process id, or arbitrary file read request.
+        private async Task FollowZones(CoreWebView2 core, int subscription)
+        {
+            zoneWatch?.Cancel();
+            using (var source = new CancellationTokenSource())
+            {
+                zoneWatch = source;
+                try
+                {
+                    var feed = createZoneFeed();
+                    while (!source.IsCancellationRequested)
+                    {
+                        var message = await Task.Run(feed.Poll, source.Token);
+                        if (source.IsCancellationRequested || IsDisposed || !IsApp(core.Source)) return;
+                        if (message != null)
+                            core.PostWebMessageAsJson("{\"zoneSubscription\":" +
+                                subscription.ToString(CultureInfo.InvariantCulture) + ",\"event\":" + message + "}");
+                        await Task.Delay(1000, source.Token);
+                    }
+                }
+                catch (OperationCanceledException) when (source.IsCancellationRequested) { }
+                catch (Exception)
+                {
+                    if (!source.IsCancellationRequested && !IsDisposed && IsApp(core.Source))
+                        core.PostWebMessageAsJson("{\"zoneSubscription\":" +
+                            subscription.ToString(CultureInfo.InvariantCulture) +
+                            ",\"event\":{\"zoneFeed\":\"unavailable\"}}");
+                }
+                finally { if (zoneWatch == source) zoneWatch = null; }
+            }
+        }
+
+        internal async Task InitializeAsync(string app, string profile, string[] arguments = null,
+            string documents = null, bool followZones = false)
         {
             var index = Path.Combine(app, "index.html");
             if (!File.Exists(index)) throw new FileNotFoundException(index);
@@ -148,10 +224,19 @@ namespace PoeMatic
             core.Settings.IsPasswordAutosaveEnabled = false;
             core.Settings.IsGeneralAutofillEnabled = false;
             core.Settings.IsStatusBarEnabled = false;
+            if (mini)
+            {
+                await core.AddScriptToExecuteOnDocumentCreatedAsync("window.poeMaticStartMini = true;");
+                if (IsDisposed) return;
+            }
             core.NavigationStarting += (s, e) =>
             {
                 e.Cancel = !IsApp(e.Uri);
-                if (!e.Cancel) companion?.Cancel();
+                if (!e.Cancel)
+                {
+                    companion?.Cancel();
+                    zoneWatch?.Cancel();
+                }
             };
             core.FrameNavigationStarting += (s, e) => e.Cancel = true;
             core.LaunchingExternalUriScheme += (s, e) => e.Cancel = true;
@@ -163,7 +248,33 @@ namespace PoeMatic
                     !e.WebMessageAsJson.StartsWith("\"", StringComparison.Ordinal)) return;
                 var command = e.TryGetWebMessageAsString();
                 if (command == "toggle-mini") { ToggleMini(); return; }
-                if (command == "companion-stop") { detached = true; companion?.Cancel(); return; }
+                if (command == "toggle-pass") { TogglePassThrough(); return; }
+                if (command.StartsWith("hud-opacity:", StringComparison.Ordinal))
+                {
+                    if (int.TryParse(command.Substring("hud-opacity:".Length), NumberStyles.AllowLeadingSign,
+                        CultureInfo.InvariantCulture, out var percent))
+                    {
+                        placement.SetHudOpacity(percent);
+                        ApplyHudOpacity();
+                    }
+                    return;
+                }
+                if (command == "zones-stop") { zoneWatch?.Cancel(); return; }
+                if (command.StartsWith("zones-start:", StringComparison.Ordinal))
+                {
+                    if (int.TryParse(command.Substring("zones-start:".Length), NumberStyles.None,
+                        CultureInfo.InvariantCulture, out var id) && id > 0)
+                        await FollowZones(core, id);
+                    return;
+                }
+                if (command == "companion-stop")
+                {
+                    if (detached) return;
+                    detached = true;
+                    companion?.Cancel();
+                    CompanionStopped?.Invoke(this, EventArgs.Empty);
+                    return;
+                }
                 var response = await account.HandleAsync(command);
                 if (response != null && !IsDisposed && IsApp(core.Source)) core.PostWebMessageAsJson(response);
             };
@@ -172,6 +283,7 @@ namespace PoeMatic
                 if (e.IsSuccess && IsApp(core.Source))
                 {
                     SendMode();
+                    core.PostWebMessageAsJson(followZones ? "{\"zoneDefault\":true}" : "{\"zoneDefault\":false}");
                     FollowCompanion(core, documents ?? Environment.GetFolderPath(Environment.SpecialFolder.MyDocuments), arguments);
                 }
                 else if (e.WebErrorStatus != CoreWebView2WebErrorStatus.OperationCanceled)
@@ -257,7 +369,8 @@ namespace PoeMatic
         }
 
         private void SendMode() =>
-            view.CoreWebView2.PostWebMessageAsJson(mini ? "{\"mini\":true}" : "{\"mini\":false}");
+            view.CoreWebView2?.PostWebMessageAsJson(Newtonsoft.Json.JsonConvert.SerializeObject(
+                new { mini, passAvailable = passRegistered, passClicks = PassesClicks, hudOpacity = placement.HudOpacity }));
 
         internal static Rectangle Fit(Rectangle area, Rectangle desired)
         {
@@ -267,32 +380,40 @@ namespace PoeMatic
                 Math.Max(area.Top, Math.Min(desired.Top, area.Bottom - height)), width, height);
         }
 
-        private void ToggleMini()
+        internal void ToggleMini()
         {
-            var area = Screen.FromControl(this).WorkingArea;
-            mini = !mini;
-            if (mini)
+            if (!mini)
             {
+                var screen = Screen.FromControl(this);
                 wasMaximized = WindowState == FormWindowState.Maximized;
                 previousBounds = wasMaximized ? RestoreBounds : Bounds;
                 WindowState = FormWindowState.Normal;
-                var size = SizeFromClientSize(LogicalToDeviceUnits(new Size(390, 630)));
-                Bounds = Fit(area, new Rectangle(area.Right - size.Width - 16, area.Top + 16, size.Width, size.Height));
+                mini = true;
+                Bounds = placement.Restore(screen, DeviceDpi);
             }
             else
             {
+                RememberMini();
+                SetPassThrough(false);
+                mini = false;
                 WindowState = FormWindowState.Normal;
                 Bounds = Fit(Screen.FromRectangle(previousBounds).WorkingArea, previousBounds);
                 if (wasMaximized) WindowState = FormWindowState.Maximized;
             }
             TopMost = mini;
+            RegisterPassKey();
+            ApplyHudOpacity();
+            UpdateFrameColors();
+            UpdateFrame();
             SendMode();
         }
 
         protected override void OnHandleCreated(EventArgs e)
         {
             base.OnHandleCreated(e);
+            InitializeFrame();
             registered = RegisterHotKey(Handle, HotkeyId, CtrlShiftNoRepeat, (uint)Keys.Space);
+            RegisterPassKey();
             if (!registered) Warn(Program.Localize(
                 "Ctrl+Shift+Space kullanılamıyor. Görev çubuğunu kullanabilirsin.",
                 "Ctrl+Shift+Space is unavailable. Use the taskbar instead."));
@@ -301,6 +422,8 @@ namespace PoeMatic
         protected override void OnHandleDestroyed(EventArgs e)
         {
             if (registered) UnregisterHotKey(Handle, HotkeyId);
+            if (passRegistered) UnregisterHotKey(Handle, PassHotkeyId);
+            registered = passRegistered = false;
             base.OnHandleDestroyed(e);
         }
 
@@ -309,6 +432,7 @@ namespace PoeMatic
             if (disposing)
             {
                 companion?.Cancel();
+                zoneWatch?.Cancel();
                 account.Dispose();
             }
             base.Dispose(disposing);
@@ -316,15 +440,16 @@ namespace PoeMatic
 
         protected override void WndProc(ref Message message)
         {
+            if (FrameMessage(ref message)) return;
+            if (message.Msg == WmHotkey && message.WParam.ToInt32() == PassHotkeyId)
+            {
+                if (Visible && WindowState != FormWindowState.Minimized) TogglePassThrough();
+                return;
+            }
             if (message.Msg == WmHotkey && message.WParam.ToInt32() == HotkeyId)
             {
-                if (Visible && WindowState != FormWindowState.Minimized) Hide();
-                else
-                {
-                    Show();
-                    if (WindowState == FormWindowState.Minimized) WindowState = FormWindowState.Normal;
-                    Activate();
-                }
+                if (Visible && WindowState != FormWindowState.Minimized) { RememberMini(); Hide(); }
+                else RevealWindow();
                 return;
             }
             base.WndProc(ref message);

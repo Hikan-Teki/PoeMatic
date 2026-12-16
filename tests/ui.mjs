@@ -136,6 +136,40 @@ try {
   await click('stage:2')
   await click('patch')
   await click('close')
+  p.once('dialog', (d) => d.accept())
+  await upload('import', 'points.build', {
+    name: 'Oracle route',
+    ascendancy: 'Druid1',
+    passives: ['physical64', 'physical66', 'physical63', 'physical68__'].map((id, i) => ({
+      id,
+      additional_text: 55 + i + '. puan · Dangerous Blossom',
+    })),
+  })
+  const chip = p.locator('.passive-next')
+  await chip.waitFor()
+  assert.equal(await chip.locator('.passive-point').textContent(), 'Point 55')
+  assert.equal(await chip.locator('.passive-target').textContent(), 'Point 58 · Dangerous Blossom')
+  assert.equal(await chip.locator('.check b').textContent(), 'Plant Skill Damage')
+  await click('tab:profile')
+  assert.equal(
+    await p
+      .locator('.panel details .check small')
+      .filter({ hasText: 'Point 55 → Point 58 · Dangerous Blossom' })
+      .count(),
+    1,
+  )
+  await click('tab:guide')
+  await click('mini')
+  await p.setViewportSize({ width: 380, height: 591 })
+  // The card replaces its own checkbox with the next target after one click.
+  await chip.locator('input').click()
+  await click('language')
+  assert.equal(await chip.locator('.passive-point').textContent(), '56. puan')
+  assert.equal(await chip.locator('.passive-target').textContent(), '58. puan · Dangerous Blossom')
+  await chip.locator('input').click()
+  await chip.locator('input').click()
+  assert.equal(await chip.locator('.check b').textContent(), 'Dangerous Blossom')
+  assert.equal(await chip.locator('.passive-target').count(), 0)
   assert.deepEqual(errors, [])
   console.log(
     'UI passed: campaign, rewards, notes, persistence, clipboard, mobile, native plans, profiles, backup, HTML safety, character, PoB, trade and 120 viewport/page/stage combinations.',

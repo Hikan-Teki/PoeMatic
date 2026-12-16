@@ -1,2 +1,6 @@
 await import('./ui.mjs')
 await import('./studio.mjs')
+await import('./zone-ui.mjs')
+await import('./locator-ui.mjs')
+await import('./overlay-ui.mjs')
+await import('./hud-ui.mjs')

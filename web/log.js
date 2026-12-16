@@ -117,6 +117,14 @@ const generated =
 const levelUp =
   /^\[INFO Client \d+\] (?:: )?([\p{L}\p{M}_]{1,48}) \(([A-Za-z][A-Za-z '-]{0,47})\) is now level ([1-9]\d?|100)\.?$/u
 
+// Desktop events and selected log files use the same campaign area dictionary.
+export function areaInfo(area) {
+  if (typeof area !== 'string') area = ''
+  const act = Number(/^G([1-6])_/.exec(area)?.[1] || 0)
+  const zone = Object.hasOwn(zones, area) ? zones[area] : ''
+  return { area, act, zone }
+}
+
 // Only the last observed level per name is known. Party members can appear here.
 // A zone load alone cannot establish which character was active.
 export async function readLog(file) {
@@ -146,7 +154,5 @@ export async function readLog(file) {
       seen.set(name, { name, level: Number(value), className })
     }
   }
-  const act = Number(/^G([1-6])_/.exec(area)?.[1] || 0)
-  const zone = Object.hasOwn(zones, area) ? zones[area] : ''
-  return { area, act, zone, levels: [...seen.values()].reverse() }
+  return { ...areaInfo(area), levels: [...seen.values()].reverse() }
 }

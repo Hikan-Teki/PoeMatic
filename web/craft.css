@@ -1,8 +1,8 @@
 /* Creator and shared build reader */
 .cf-bonuses,
 .cf-diff {
-  border-radius: 9px;
-  background: var(--deep);
+  border-radius: 3px;
+  background: linear-gradient(115deg, #a7814212, transparent 62%), var(--deep);
   border: 1px solid var(--line);
   padding: 14px;
   margin: 12px 0;
@@ -14,8 +14,11 @@
   gap: 13px;
 }
 .cf-diff > summary {
-  color: var(--jade);
+  color: var(--gold);
   font-weight: 600;
+}
+.cf-diff[open] > summary {
+  margin-bottom: 6px;
 }
 .cf-diff p + p {
   margin: 3px 0 0;
@@ -32,15 +35,6 @@
 }
 .cf-note {
   color: var(--gold);
-}
-.cf-stages::-webkit-scrollbar {
-  height: 4px;
-}
-.cf-stages::-webkit-scrollbar-thumb {
-  background: #465459;
-}
-.navitem[data-a='tab:craft']:not(.active) {
-  color: var(--jade);
 }
 button:disabled {
   opacity: 0.4;
@@ -59,17 +53,33 @@ button:disabled {
 }
 .cf-hero,
 .cf-follow {
+  position: relative;
   padding: 34px 38px;
-  border: 1px solid #465245;
+  border: 1px solid var(--bronze);
   background:
-    linear-gradient(90deg, #071512 0%, #081715e8 32%, #09141023 85%),
+    linear-gradient(90deg, #110f0bf7 0%, #17120ae6 24%, #1d140d4d 52%, transparent 75%),
+    linear-gradient(0deg, #120d07a1, transparent 52%),
     url(./oracle.webp) 60% 42% / cover;
-  border-radius: 14px;
+  border-radius: 4px;
+  box-shadow: inset 0 0 45px #0a06038a;
+}
+.cf-hero::after {
+  content: '';
+  position: absolute;
+  pointer-events: none;
+  inset: 5px;
+  border: 1px solid #ddbb7742;
+  background:
+    linear-gradient(135deg, #d6b16a 5px, transparent 6px),
+    linear-gradient(-135deg, #d6b16a 5px, transparent 6px),
+    linear-gradient(45deg, #d6b16a 5px, transparent 6px),
+    linear-gradient(-45deg, #d6b16a 5px, transparent 6px);
 }
 .cf-follow {
-  border-radius: 12px 12px 0 0;
+  border-radius: 4px 4px 0 0;
   padding: 18px 24px;
-  background: linear-gradient(100deg, #102c26, #141d23);
+  background: radial-gradient(ellipse at 10% 0%, #46341d, transparent 80%), var(--panel);
+  border-color: var(--line);
 }
 .cf-follow h2 {
   margin-top: 5px;
@@ -79,12 +89,16 @@ button:disabled {
     600 clamp(29px, 4vw, 48px)/1.2 cinzel,
     serif;
   color: #ffedcb;
+  text-shadow: 0 2px 9px #100903;
   margin: 10px 0;
 }
 .cf-hero p {
   max-width: 430px;
-  color: #d6e1db;
+  color: #f3ead9;
   margin-bottom: 20px;
+}
+.mini .craft .primary {
+  text-shadow: none;
 }
 .cf-layout,
 .cf-shelf,
@@ -98,6 +112,14 @@ button:disabled {
 .cf-shelf {
   grid-template-columns: 1.3fr 1fr;
   margin-top: 22px;
+}
+.cf-shelf > .panel:has(.cf-empty) {
+  display: grid;
+  grid-template-rows: auto 1fr;
+  align-self: stretch;
+}
+.cf-shelf .cf-empty {
+  flex: 1;
 }
 .cf-layout {
   grid-template-columns: minmax(248px, 0.85fr) minmax(0, 2.15fr);
@@ -126,8 +148,7 @@ button:disabled {
 .cf-tools,
 .cf-record,
 .cf-tag,
-.cf-feedback > *,
-.cf-stages {
+.cf-feedback > * {
   display: flex;
   align-items: center;
   gap: 8px;
@@ -165,7 +186,12 @@ button:disabled {
 }
 .cf-tools .icon:hover,
 .cf-tag .icon:hover {
-  background: #40504f;
+  color: var(--gold);
+  background: #d8ad6221;
+}
+.craft :is([data-a^='craft:remove:'], [data-a^='craft:delete:'], [data-a^='craft:unlink:']):hover {
+  color: #ffab8f;
+  background: #ae593527;
 }
 .cf-top {
   padding: 0 0 16px;
@@ -177,10 +203,15 @@ button:disabled {
 .cf-record,
 .cf-item,
 .cf-empty {
-  border-radius: 10px;
-  background: #0e161b;
+  border-radius: 3px;
+  background: linear-gradient(105deg, #201b14, var(--deep) 80%);
   border: 1px solid var(--line);
   padding: 14px;
+}
+.cf-source,
+.cf-record,
+.cf-item {
+  transition: border-color 0.15s;
 }
 .cf-source {
   gap: 14px;
@@ -197,8 +228,20 @@ button:disabled {
 }
 .cf-source:hover,
 .cf-record:hover,
-.cf-item:hover {
-  border-color: #476057;
+.cf-item:hover,
+.cf-item:focus-within {
+  border-color: var(--bronze);
+}
+.cf-source:hover > svg,
+.cf-source:hover b,
+.cf-line:hover,
+.cf-record > button:hover b,
+.cf-item.chosen b {
+  color: var(--gold);
+}
+.cf-record > button b,
+.cf-line b {
+  font-size: 15px;
 }
 .cf-source small,
 .cf-record small,
@@ -221,9 +264,18 @@ button:disabled {
   justify-content: center;
   padding: 34px 15px;
   gap: 10px;
+  background: radial-gradient(ellipse at 50% 0%, #9e71331f, transparent 69%), var(--deep);
 }
 .cf-empty svg {
   color: var(--gold);
+}
+.cf-empty > svg {
+  filter: drop-shadow(0 0 12px #dfaf5d55);
+}
+.cf-empty > b {
+  font:
+    600 18px/1.3 Georgia,
+    serif;
 }
 .cf-empty p {
   max-width: 320px;
@@ -231,45 +283,21 @@ button:disabled {
 .cf-empty select {
   width: auto;
 }
-.cf-stages {
-  gap: 5px;
-  padding: 5px;
-  flex-wrap: nowrap;
-  background: #10171c;
-  border: 1px solid var(--line);
-  border-radius: 11px;
+.stagebar.cf-stages {
+  display: flex;
+  border-top: 1px solid var(--line);
+  border-radius: 3px;
   margin-bottom: 20px;
-  overflow: auto;
 }
 .cf-stages button {
-  color: #8896a0;
-  flex: 1;
-  justify-content: center;
-  white-space: nowrap;
-  min-width: 94px;
-  min-height: 40px;
-  border-radius: 7px;
-  gap: 6px;
-  font-size: 13px;
-}
-.cf-stages .set {
-  background: #1c242c;
-  color: var(--txt);
-}
-.cf-stages .active,
-.cf-stages button:hover {
-  color: var(--jade);
-  background: #1c392f;
-}
-.cf-stages .active {
-  box-shadow: inset 0 0 0 1px #3f695b;
+  height: 46px;
 }
 .cf-field {
   display: grid;
   gap: 6px;
   font-size: 12px;
   font-weight: 550;
-  color: #c4d0d5;
+  color: #dccbad;
 }
 .cf-field :is(input, select, textarea),
 .cf-share textarea {
@@ -283,49 +311,96 @@ button:disabled {
 }
 .cf-field textarea {
   line-height: 1.52;
+  field-sizing: content;
+  min-height: calc(2lh + 20px);
+  max-height: max(7lh, 43vh);
 }
 .cf-tabs {
   overflow: auto;
+  background: linear-gradient(#282115, #1c1811);
 }
 .cf-tabs button {
   white-space: nowrap;
   flex: 1;
+  justify-content: center;
+  padding-block: 13px;
 }
 .cf-tabs small {
-  color: inherit;
-  opacity: 0.8;
+  color: var(--dim);
+  font-variant-numeric: tabular-nums;
+}
+.cf-tabs .active small {
+  color: var(--gold);
 }
 .cf-item.chosen {
-  background: #12221f;
-  border-color: #3b745f;
+  background: linear-gradient(112deg, #352917, #211b11 50%, #181511);
+  border-color: var(--bronze);
+  box-shadow:
+    inset 2px 0 #e1ba71,
+    inset 0 0 20px #bea66009;
 }
 .cf-number {
   display: inline-flex;
   justify-content: center;
   align-items: center;
   flex-shrink: 0;
-  width: 31px;
-  min-height: 31px;
+  width: 30px;
+  height: 30px;
   font-size: 12px;
-  font-weight: 550;
-  border: 1px solid #44574b;
-  border-radius: 9px;
-  background: #1c302a;
-  color: var(--jade);
+  font-weight: 600;
+  font-variant-numeric: tabular-nums;
+  border: 1px solid var(--bronze);
+  border-radius: 50%;
+  background: radial-gradient(ellipse at 50% 0, #44331a, #151008 85%);
+  color: var(--gold);
+  box-shadow:
+    inset 0 0 0 2px #130f09,
+    inset 0 0 0 3px #c7a66545;
+}
+.cf-line .art {
+  width: 40px;
+  height: 40px;
+  position: relative;
+  margin-right: 4px;
+}
+.cf-line .art .cf-number {
+  position: absolute;
+  right: -7px;
+  bottom: -5px;
+  width: 21px;
+  height: 21px;
+  font-size: 11px;
+  box-shadow: 0 1px 4px #000;
+}
+.cf-line > span:last-child {
+  min-width: 0;
 }
 .cf-item > .cf-detail {
   margin-top: 16px;
   padding-top: 13px;
-  border-top: 1px solid #2a443c;
+  border-top: 1px solid #be94524d;
+}
+.cf-item > .cf-detail strong {
+  color: var(--gold);
 }
 .cf-tag {
   padding: 3px 5px 3px 10px;
-  background: #192931;
-  border: 1px solid #365463;
-  border-radius: 7px;
-  color: #d4e7ef;
+  background: linear-gradient(#27251c, #191711);
+  border: 1px solid #705d3e;
+  border-radius: 3px;
+  color: #f8edcf;
   font-size: 13px;
   gap: 3px;
+}
+.cf-tag::before {
+  content: '';
+  width: 6px;
+  height: 6px;
+  margin-right: 5px;
+  transform: rotate(45deg);
+  border: 1px solid #81b69a;
+  background: linear-gradient(135deg, #d0ffd2, #427c65 46%, #12352c 50%, #61a780);
+  box-shadow: 0 0 7px #79dbba30;
 }
 .cf-tag .icon {
   width: 24px;
@@ -351,10 +426,10 @@ button:disabled {
   gap: 10px;
 }
 .cf-result:hover {
-  background: var(--soft);
+  background: linear-gradient(90deg, #382b19, #19150f);
 }
 .cf-result > svg {
-  color: var(--jade);
+  color: var(--gold);
 }
 .cf-results {
   gap: 0;
@@ -447,7 +522,9 @@ button:disabled {
   }
   .cf-hero {
     padding: 20px;
-    background-position: 56% center;
+    background-position: 52% center;
+    background-color: #1f130a69;
+    background-blend-mode: normal, normal, multiply;
   }
   .cf-hero p {
     color: #fff;

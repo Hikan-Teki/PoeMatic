@@ -2,7 +2,7 @@
 
 PoeMatic is an independent fan project. It is not affiliated with or endorsed by Grinding Gear Games.
 
-**The default build has account connection disabled.** GGG's [registration section](https://www.pathofexile.com/developer/docs#gettingstarted) said it could not process new applications when checked on 15 December 2026. PoeMatic had no registered client at that point. The bridge has been tested with simulated responses. A real GGG login still needs an approved registration and a live compatibility test. The public website has no OAuth callback or account service.
+**The default build has account connection disabled.** The bridge has been tested with simulated responses. A real GGG login still needs an [approved registration](https://www.pathofexile.com/developer/docs#gettingstarted) and a live compatibility test. The public website has no OAuth callback or account service.
 
 ## Follow local saves without a PoeMatic login
 
@@ -47,7 +47,9 @@ The desktop app checks the named files only. It does not scan the folders, acces
 
 The tracker remembers the imported level and a recognized league in the active profile. If you explicitly create a draft from a character, the local build library can retain its class, mapped gem groups and passive IDs. The snapshot converter excludes the character name, equipment, inventory and account identifiers. A share link places a compressed copy of the guide in the URL fragment. Anyone with it can read the guide, including author details and notes you entered. Review them before sharing.
 
-The local file options are separate from OAuth. A linked PoB XML and optional [Build Planner file](https://www.pathofexile.com/developer/docs/game) are passed to the local page for parsing. Selecting `Client.txt` reads up to the last 8 MiB locally for recent area and level events, which can include party member names. Where the browser grants a file handle, the tracker checks for changes every five seconds until stopped or the profile or window closes. The item comparison tool accepts manually pasted text. It does not poll the clipboard. Trade links open in an external browser with the selected league and search filters.
+The local file options are separate from OAuth. A linked PoB XML and optional [Build Planner file](https://www.pathofexile.com/developer/docs/game) are passed to the local page for parsing. Windows zone tracking uses the running game's executable path, process ID and start time to locate `logs\Client.txt` and filter area events. Turning it on reads at most the last 8 MiB, then checks for appended events every second. Only an area code and feed status reach the local page. The web page cannot specify a path. The toggle is per profile and independent of character import.
+
+Selecting `Client.txt` manually reads up to the last 8 MiB locally for recent area and level events, which can include party member names. Where the browser grants a file handle, the tracker checks for changes every five seconds until stopped or the profile or window closes. The item comparison tool accepts manually pasted text. It does not poll the clipboard. Trade links open in an external browser with the selected league and search filters.
 
 ## Verification without a GGG account
 

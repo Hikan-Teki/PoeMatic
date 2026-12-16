@@ -2,7 +2,7 @@ import { classes, passivesFor, pathFor, issuesFor } from './catalog.js'
 import { icon } from './icons.js'
 
 const clamp = (x, min, max) => Math.max(min, Math.min(max, x))
-const colors = ['#526575', '#78d6b1', '#efc07a', '#f69883']
+const colors = ['#806d50', '#89e3bf', '#ffca71', '#ff9e86']
 
 // Base and ascendancy trees are far apart in the export. Give each its own viewport.
 function layer(root, passives, selected, issues) {
@@ -35,7 +35,51 @@ function bounds(nodes) {
   return { x: (x0 + x1) / 2, y: (y0 + y1) / 2, w: x1 - x0, h: y1 - y0 }
 }
 
-function renderMap(ctx, width, height, tree, route, focus, hover) {
+function drawTarget(ctx, focus, anchor, number) {
+  ctx.save()
+  ctx.translate(focus.px, focus.py)
+  ctx.strokeStyle = '#ffcf7c'
+  ctx.lineWidth = 2
+  if (anchor) {
+    const dx = anchor.px - focus.px,
+      dy = anchor.py - focus.py
+    const length = Math.hypot(dx, dy)
+    if (length > 38) {
+      ctx.save()
+      ctx.rotate(Math.atan2(dy, dx))
+      ctx.beginPath()
+      ctx.moveTo(length - anchor.r, 0)
+      ctx.lineTo(21, 0)
+      ctx.moveTo(27, -4)
+      ctx.lineTo(21, 0)
+      ctx.lineTo(27, 4)
+      ctx.stroke()
+      ctx.restore()
+    }
+  }
+  ctx.shadowColor = '#ffad39'
+  ctx.shadowBlur = 13
+  ctx.fillStyle = '#291e10'
+  ctx.beginPath()
+  ctx.arc(0, 0, 14, 0, Math.PI * 2)
+  ctx.fill()
+  ctx.stroke()
+  ctx.shadowBlur = 0
+  ctx.fillStyle = '#ffdf9c'
+  if (number) {
+    ctx.font = '700 12px inter, sans-serif'
+    ctx.textAlign = 'center'
+    ctx.textBaseline = 'middle'
+    ctx.fillText(number, 0, 0.5, 22)
+  } else {
+    ctx.beginPath()
+    ctx.arc(0, 0, 5, 0, Math.PI * 2)
+    ctx.fill()
+  }
+  ctx.restore()
+}
+
+function renderMap(ctx, width, height, tree, route, focus, hover, locator) {
   const { x, y, z } = tree.view
   const visible = []
   ctx.clearRect(0, 0, width, height)
@@ -51,6 +95,8 @@ function renderMap(ctx, width, height, tree, route, focus, hover) {
   }
   // Batch the connections by colour so the full 4,000+ node tree stays inexpensive to pan.
   const lines = colors.map(() => new Path2D())
+  const reserved = []
+  if (locator) reserved.push([width - 137, 0, width, 44])
   for (const [a, b] of tree.edges) {
     if (
       !a.visible &&
@@ -61,17 +107,33 @@ function renderMap(ctx, width, height, tree, route, focus, hover) {
         (a.py > height && b.py > height))
     )
       continue
-    const line = lines[a.tone && b.tone ? Math.max(a.tone, b.tone) : 0]
+    const tone = a.tone && b.tone ? Math.max(a.tone, b.tone) : 0
+    const line = lines[tone]
     line.moveTo(a.px, a.py)
     line.lineTo(b.px, b.py)
+    // Keep labels clear of the dashed path and the arrow into the target.
+    if (locator && z > 0.025 && (tone === 2 || (tone && (a === focus || b === focus)))) {
+      const count = Math.ceil(Math.hypot(b.px - a.px, b.py - a.py) / 10)
+      for (let i = 1; i < count; i++) {
+        const x = a.px + ((b.px - a.px) * i) / count,
+          y = a.py + ((b.py - a.py) * i) / count
+        reserved.push([x - 2, y - 2, x + 2, y + 2])
+      }
+    }
   }
   ctx.lineCap = 'round'
   const clarity = clamp(z * 15, 0.35, 1)
   for (let i = 0; i < lines.length; i++) {
+    ctx.strokeStyle = i ? colors[i] : '#584a35'
+    ctx.setLineDash(i === 2 ? [5, 4] : [])
+    // Give the chosen path a soft rim without blurring thousands of individual points.
+    if (i) {
+      ctx.globalAlpha = 0.12
+      ctx.lineWidth = 6
+      ctx.stroke(lines[i])
+    }
     ctx.globalAlpha = i === 0 ? clarity : 1
     ctx.lineWidth = i ? 2.3 : 1
-    ctx.strokeStyle = i ? colors[i] : '#334550'
-    ctx.setLineDash(i === 2 ? [5, 4] : [])
     ctx.stroke(lines[i])
   }
   ctx.setLineDash([])
@@ -89,9 +151,9 @@ function renderMap(ctx, width, height, tree, route, focus, hover) {
   for (const n of visible) {
     const { r, tone, kind } = n
     const special = kind !== 'small'
-    const color = tone ? colors[tone] : n.near ? '#b3d4cf' : special ? '#a79a84' : colors[0]
+    const color = tone ? colors[tone] : n.near ? '#e4d8bb' : special ? '#c2a578' : colors[0]
     ctx.globalAlpha = tone || n === hover || n === focus ? 1 : clarity
-    ctx.fillStyle = '#10191e'
+    ctx.fillStyle = '#14110c'
     ctx.strokeStyle = color
     ctx.lineWidth = tone || n.near ? 1.8 : 1
     ring(n, r, kind === 'keystone' || kind === 'root')
@@ -104,35 +166,46 @@ function renderMap(ctx, width, height, tree, route, focus, hover) {
       ctx.fill()
     }
     if (n === focus || n === hover) {
-      ctx.strokeStyle = n === hover ? '#f5f9fb' : '#efc07a'
+      ctx.strokeStyle = n === hover ? '#fff8e5' : colors[2]
       ctx.lineWidth = 1.5
       ring(n, r + 4)
       ctx.stroke()
     }
   }
   ctx.globalAlpha = 1
+  if (locator && focus.visible) {
+    focus.r = 16
+    drawTarget(
+      ctx,
+      focus,
+      visible.find((n) => n.id && n.id === locator.anchor),
+      locator.number,
+    )
+  }
   // Prioritise names on the player's route. Never hide a chosen node behind another label.
   const labels = visible.filter(
     (n) =>
-      n === focus ||
+      (locator ? z > 0.025 && n.id && (n.id === locator.anchor || n.id === locator.landmark) : n === focus) ||
       n === tree.root ||
-      (n.near && z > 0.065) ||
+      (!locator && n.near && z > 0.065) ||
       ((n.kind === 'keystone' || n.kind === 'notable') && (n.tone ? z > 0.025 : z > 0.065)),
   )
   const score = (n) =>
-    n === focus
-      ? 6
-      : n === tree.root
-        ? 5
-        : n.tone
-          ? 4
-          : n.kind === 'keystone'
-            ? 3
-            : n.kind === 'notable'
-              ? 2
-              : n.near
-                ? 1
-                : 0
+    n.id && (n.id === locator?.landmark || n.id === locator?.anchor)
+      ? 7
+      : n === focus
+        ? 6
+        : n === tree.root
+          ? 5
+          : n.tone
+            ? 4
+            : n.kind === 'keystone'
+              ? 3
+              : n.kind === 'notable'
+                ? 2
+                : n.near
+                  ? 1
+                  : 0
   const distance = (n) => Math.hypot(n.px - width / 2, n.py - height / 2)
   labels.sort((a, b) => score(b) - score(a) || distance(a) - distance(b))
   const boxes = visible
@@ -145,29 +218,33 @@ function renderMap(ctx, width, height, tree, route, focus, hover) {
         tree.nodes.length < 100,
     )
     .map((n) => [n.px - n.r, n.py - n.r, n.px + n.r, n.py + n.r])
+  boxes.push(...reserved)
   ctx.font = '600 11px inter, sans-serif'
   ctx.textBaseline = 'middle'
   ctx.textAlign = 'center'
   ctx.lineJoin = 'round'
   ctx.lineWidth = 4
-  ctx.strokeStyle = '#0c1217'
+  ctx.strokeStyle = '#0e0b07'
   let shown = 0
   for (const n of labels) {
-    if (shown >= Math.max(5, width / 82)) break
+    if (locator && (n === focus || n.px < 0 || n.px > width || n.py < 0 || n.py > height)) continue
+    if (shown >= (locator ? Math.max(3, width / 115) : Math.max(5, width / 82))) break
     const half = ctx.measureText(n.name).width / 2 + 4
     const center = clamp(n.px, half + 4, width - half - 4)
-    for (const [left, top] of [
+    const positions = [
       [center, n.py + n.r + 15],
       [center, n.py - n.r - 15],
       [n.px - n.r - half - 4, n.py],
       [n.px + n.r + half + 4, n.py],
-    ]) {
+    ]
+    if (locator && n.py < focus.py) positions.reverse()
+    for (const [left, top] of positions) {
       if (top < 10 || top > height - 10 || left < half || left > width - half) continue
       if (
         boxes.some(([x0, y0, x1, y1]) => x0 < left + half && x1 > left - half && y0 < top + 9 && y1 > top - 9)
       )
         continue
-      ctx.fillStyle = n === focus ? colors[2] : n.tone ? colors[n.tone] : '#c1c9cf'
+      ctx.fillStyle = n === focus ? colors[2] : n.tone ? colors[n.tone] : '#ddceae'
       ctx.strokeText(n.name, left, top)
       ctx.fillText(n.name, left, top)
       boxes.push([left - half, top - 9, left + half, top + 9])
@@ -178,7 +255,7 @@ function renderMap(ctx, width, height, tree, route, focus, hover) {
   return visible
 }
 
-export function mountTree(element, { classId, ids = [], focusId, onPick, tr }) {
+export function mountTree(element, { classId, ids = [], focusId, onPick, tr, locator }) {
   const c = classes.find((item) => item.id === classId)
   const t = (turkish, english) => (tr ? turkish : english)
   element.replaceChildren()
@@ -188,7 +265,7 @@ export function mountTree(element, { classId, ids = [], focusId, onPick, tr }) {
   }
   const all = passivesFor(classId)
   const selected = new Set(ids),
-    issues = new Set(issuesFor(classId, ids))
+    issues = new Set(locator ? [] : issuesFor(classId, ids))
   const base = layer(
     { name: c.base, kind: 'root', hash: c.start, x: c.x, y: c.y, links: [] },
     all.filter((n) => !n.ascendancy),
@@ -204,7 +281,7 @@ export function mountTree(element, { classId, ids = [], focusId, onPick, tr }) {
   const focus =
     focusId && (asc.nodes.find((n) => n.id === focusId) || base.nodes.find((n) => n.id === focusId))
   const preview = (n) => new Set(n?.id ? pathFor(classId, ids, n.id) : [])
-  const initialRoute = preview(focus)
+  const initialRoute = locator?.planned ?? preview(focus)
   let route = initialRoute
   let tree = focus?.ascendancy ? asc : base
   let width, height, visible, frame, hover
@@ -230,19 +307,25 @@ export function mountTree(element, { classId, ids = [], focusId, onPick, tr }) {
     on(b, 'click', action)
     return b
   }
-  for (const section of [base, asc]) {
-    section.button = button(switches, section.root.name, () => {
-      tree = section
-      point(null)
-      if (!tree.view) fit()
-      draw()
-    })
-    make(section.button, 'span', '', section.root.name)
-    make(section.button, 'small', '', String(section.chosen.length - 1))
-  }
+  if (!locator)
+    for (const section of [base, asc]) {
+      section.button = button(switches, section.root.name, () => {
+        tree = section
+        point(null)
+        if (!tree.view) fit()
+        draw()
+      })
+      make(section.button, 'span', '', section.root.name)
+      make(section.button, 'small', '', String(section.chosen.length - 1))
+    }
   button(tools, t('Uzaklaştır', 'Zoom out'), () => zoom(0.72), 'Minus')
   button(tools, t('Yakınlaştır', 'Zoom in'), () => zoom(1.4), 'Plus')
-  button(tools, t('Rotayı ortala', 'Fit route'), () => fit(), 'Crosshair')
+  button(
+    tools,
+    locator ? t('Hedefi ortala', 'Center target') : t('Rotayı ortala', 'Fit route'),
+    () => fit(),
+    'Crosshair',
+  )
   button(tools, t('Ağacın tamamı', 'Show full tree'), () => fit(true), 'Orbit')
   const stage = make(box, 'div', 'pm-map-stage')
   const canvas = make(stage, 'canvas', '')
@@ -261,7 +344,9 @@ export function mountTree(element, { classId, ids = [], focusId, onPick, tr }) {
   const detail = make(tip, 'small', '')
   const effect = make(tip, 'small', 'pm-effect')
   const footer = make(box, 'div', 'pm-map-status')
-  make(footer, 'span', 'pm-map-picked', t('Seçili', 'Selected'))
+  if (locator) make(footer, 'span', 'pm-map-target', t('Hedef', 'Target'))
+  if (!locator || locator.showAllocated)
+    make(footer, 'span', 'pm-map-picked', locator ? t('Karakterde', 'Allocated') : t('Seçili', 'Selected'))
   const cost = make(footer, 'span', 'pm-map-route')
   const info = make(footer, 'span', 'pm-map-info')
   info.setAttribute('role', 'status')
@@ -274,19 +359,27 @@ export function mountTree(element, { classId, ids = [], focusId, onPick, tr }) {
   const describe = (n) =>
     n.kind === 'root'
       ? t('Başlangıç', 'Start')
-      : n.state === 3
-        ? t('Bağlantı eksik', 'Disconnected')
-        : n.state
-          ? t('Seçili', 'Selected')
-          : route.size
-            ? '+' + route.size + t(' puan', route.size === 1 ? ' point' : ' points')
-            : t('Rota bulunamadı', 'No path')
+      : locator
+        ? n === focus
+          ? t('Hedef', 'Target')
+          : n.state
+            ? t('Karakterde', 'Allocated')
+            : route.has(n.id)
+              ? t('Plan', 'Plan')
+              : ''
+        : n.state === 3
+          ? t('Bağlantı eksik', 'Disconnected')
+          : n.state
+            ? t('Seçili', 'Selected')
+            : route.size
+              ? '+' + route.size + t(' puan', route.size === 1 ? ' point' : ' points')
+              : t('Rota bulunamadı', 'No path')
   function draw() {
     cancelAnimationFrame(frame)
-    visible = renderMap(ctx, width, height, tree, route, focus, hover)
-    for (const group of [base, asc]) group.button.setAttribute('aria-pressed', String(group === tree))
+    visible = renderMap(ctx, width, height, tree, route, focus, hover, locator)
+    for (const group of [base, asc]) group.button?.setAttribute('aria-pressed', String(group === tree))
     const current = hover || (tree.nodes.includes(focus) ? focus : null)
-    cost.textContent = t('Rota', 'Path') + (route.size ? ' +' + route.size : '')
+    cost.textContent = locator ? 'Plan' : t('Rota', 'Path') + (route.size ? ' +' + route.size : '')
     info.textContent = current
       ? current.name + ' · ' + describe(current)
       : t('Sürükle · Noktaya tıkla', 'Drag to pan · Click to preview')
@@ -294,7 +387,7 @@ export function mountTree(element, { classId, ids = [], focusId, onPick, tr }) {
     tip.hidden = !hover
     if (hover) {
       title.textContent = hover.name
-      detail.textContent = (hover.kind === 'root' ? '' : types[hover.kind] + ' · ') + describe(hover)
+      detail.textContent = [types[hover.kind], describe(hover)].filter(Boolean).join(' · ')
       effect.textContent = (hover.stats || []).slice(0, 3).join(' · ')
       tip.style.left = clamp(hover.px - tip.offsetWidth / 2, 5, width - tip.offsetWidth - 5) + 'px'
       const above = hover.py - tip.offsetHeight - 20
@@ -308,13 +401,23 @@ export function mountTree(element, { classId, ids = [], focusId, onPick, tr }) {
   function point(n) {
     if (n === hover) return
     hover = n
-    route = hover?.id ? preview(hover) : initialRoute
+    route = !locator && hover?.id ? preview(hover) : initialRoute
     canvas.style.cursor = hover?.id ? 'pointer' : 'grab'
     refresh()
   }
   const scale = (extent) => Math.min((width - 46) / (extent.w || 1), (height - 54) / (extent.h || 1))
   function fit(overview = false) {
     point(null)
+    if (locator && !overview) {
+      const context = tree.nodes.filter((n) => n.id && (n.id === locator.anchor || n.id === locator.landmark))
+      const zx = (width / 2 - 27) / Math.max(1, ...context.map((n) => Math.abs(n.x - focus.x)))
+      const zy =
+        (height / 2 - Math.min(35, height * 0.14)) /
+        Math.max(1, ...context.map((n) => Math.abs(n.y - focus.y)))
+      tree.view = { x: focus.x, y: focus.y, z: clamp(Math.min(zx, zy), height < 190 ? 0.065 : 0.095, 0.21) }
+      draw()
+      return
+    }
     const target = tree.nodes.filter((n) => n.state || n === focus || initialRoute.has(n.id))
     const area = bounds(overview || tree === asc ? tree.nodes : target)
     const start = tree === base && !overview && target.length === 1
@@ -406,7 +509,7 @@ export function mountTree(element, { classId, ids = [], focusId, onPick, tr }) {
     if (!pointers.delete(e.pointerId)) return
     const node = press && e.type === 'pointerup' && hit(coords(e), e.pointerType === 'touch')
     press = null
-    if (node?.id) onPick(node.id)
+    if (node?.id) locator ? point(node) : onPick(node.id)
   }
   on(canvas, 'pointerup', end)
   on(canvas, 'pointercancel', end)
@@ -438,12 +541,12 @@ export function mountTree(element, { classId, ids = [], focusId, onPick, tr }) {
         point(next)
       }
     } else if (e.key === 'Enter' || e.key === ' ') {
-      if (current.id) onPick(current.id)
+      if (current.id) locator ? point(current) : onPick(current.id)
     } else if (e.key === '+' || e.key === '=') zoom(1.4)
     else if (e.key === '-') zoom(0.72)
     else if (e.key === 'Home') fit()
     else if (e.key === 'End') fit(true)
-    else if (e.key === 'Escape' && hover) point(null)
+    else if (e.key === 'Escape' && hover && !locator) point(null)
     else return
     e.preventDefault()
     e.stopPropagation()

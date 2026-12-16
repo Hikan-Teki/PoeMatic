@@ -9,6 +9,7 @@ import {
   nativePlan,
   tradeURL,
   inspectPlan,
+  passiveDirections,
   stages,
   stageNames,
   repo,
@@ -16,9 +17,11 @@ import {
 } from './plan.js'
 import { oracle, route } from './ids.js'
 import { parseCharacter, parsePob } from './snapshot.js'
-import { readLog } from './log.js'
+import { areaInfo, readLog } from './log.js'
+import { campaignTarget } from './zone-route.js'
 import { createCraft } from './craft.js'
 import { createCompare } from './compare.js'
+import { locatorRoute, mountLocator } from './passive-locator.js'
 
 const $ = (id) => document.getElementById(id)
 const app = $('app'),
@@ -60,7 +63,10 @@ if (!db?.profiles?.[db.active])
 let p = db.profiles[db.active],
   tab = 'guide',
   section = 'story',
-  mini = false,
+  mini = Boolean(host && window.poeMaticStartMini),
+  passAvailable = false,
+  passClicks = false,
+  hudOpacity = 88,
   boss = false,
   openSkill = '',
   noticeTimer
@@ -71,6 +77,14 @@ let oauth = 'unavailable',
   watch = null,
   fileMode = '',
   busy = false
+let desktopZones = false,
+  zoneSubscription = 0,
+  zoneState = 'off',
+  detectedRoute = null,
+  pendingRoute = null,
+  townPreview = null,
+  newArea = false,
+  zoneDirty = false
 const T = (tr, en) => (db.lang === 'tr' ? tr : en)
 const E = (v) =>
   String(v ?? '').replace(
@@ -82,7 +96,7 @@ const stage = () => stages[p.stage]
 const act = () => stageNames[p.stage]
 const ms = () => story[stage()] ?? []
 const qs = () => quests[stage()]
-const zone = () => ms().find((m) => m.id === p.zones[stage()]) ?? ms()[0]
+const zone = () => ms().find((m) => m.id === (townPreview ?? p.zones[stage()])) ?? ms()[0]
 const steps = (m) => [
   ...m.steps.map((step, i) => ({ ...step, id: m.id + '-' + i })),
   ...p.custom.filter((c) => c.zone === m.id).map((c) => ({ id: c.id, tr: c.text, en: c.text })),
@@ -99,6 +113,38 @@ const art = (kind = 'magic') => `<span aria-hidden="true" class="art ${kind}"></
 const txt = (tr, en) => `<p>${T(tr, en)}</p>`
 const mark = (id, desc, extra = '') =>
   `<label class="check ${p.checked[id] ? 'done' : ''}"><input type="checkbox" data-key="${E(id)}" ${p.checked[id] ? 'checked' : ''}><span class="box">${I('Check', 14)}</span><span>${desc}${extra}</span></label>`
+const locations = []
+let disposeLocator
+function passiveMark(key, html, tree, index) {
+  const node = tree?.nodes[index]
+  if (!node) return mark(key, html)
+  const ref = locations.push({ tree, index }) - 1
+  const title = T('Pasif ağacında göster', 'Show on passive tree')
+  const check = T('İşaretle', 'Mark complete') + ' · ' + node.name
+  return `<div class="check locate-row ${p.checked[key] ? 'done' : ''}">
+    <label class="locate-check"><input type="checkbox" aria-label="${E(check)}" data-key="${E(key)}" ${p.checked[key] ? 'checked' : ''}><span class="box">${I('Check', 14)}</span></label>
+    <button type="button" data-a="locate:${ref}" class="locate-link" title="${title}" aria-haspopup="dialog">
+      <span>${html}</span>${I('Crosshair', 16)}
+    </button></div>`
+}
+function openLocation(ref) {
+  if (!ref) return
+  modal(T('Pasif ağacı', 'Passive tree'), '<section class="passive-locator"></section>')
+  disposeLocator = mountLocator(dialog.querySelector('.passive-locator'), ref.tree, ref.index, { T, E, copy })
+}
+function clearLocation() {
+  disposeLocator?.()
+  disposeLocator = null
+}
+let locationDirty = false
+dialog.addEventListener('close', () => {
+  if (dialog.open) return
+  clearLocation()
+  if (locationDirty) {
+    locationDirty = false
+    render()
+  }
+})
 const bar = (n, total) =>
   `<progress value="${n}" max="${total || 1}" aria-label="${T('İlerleme', 'Progress')}"></progress>`
 const labelDone = (items) => `<span class="counter">${count(items)} <em>/ ${items.length}</em></span>`
@@ -130,6 +176,7 @@ const studio = createCraft({
   iconBtn,
   link,
   mark,
+  passiveMark,
   toast,
   modal,
   download,
@@ -184,20 +231,41 @@ function save() {
 function select(action, values, index, title, cls = '') {
   return `<select data-select="${action}" aria-label="${E(title)}" class="${cls}">${values.map((n, i) => `<option value="${i}" ${i === index ? 'selected' : ''}>${E(n)}</option>`).join('')}</select>`
 }
+function miniNav() {
+  const choices = tabs()
+  const pick = (action, options, current, label) =>
+    `<label class="hud-choice"><span>${E(options[current])}</span>${I('ChevronDown', 13)}${select(action, options, current, label)}</label>`
+  return `<div class="minihead">${pick('stage', stageNames, p.stage, 'Act')}<i></i>${pick(
+    'tab',
+    choices.map((x) => x[2]),
+    choices.findIndex(([k]) => k === tab),
+    T('Sayfa', 'Page'),
+  )}</div>`
+}
 function header() {
   const nav = tabs()
     .map(([key, icon, name]) => btn('tab:' + key, name, icon, 'navitem ' + (key === tab ? 'active' : '')))
     .join('')
-  return `<header><div class="wrap top">
-    <button class="brand" data-a="tab:guide"><img src="./pm.svg" alt="PM">PoeMatic</button>
-    <nav>${nav}</nav><div class="actions">
-    ${btn('mini', `<span>${mini ? T('Genişlet', 'Expand') : T('Mini mod', 'Mini mode')}</span>`, mini ? 'PanelRightOpen' : 'PanelRightClose', 'btn mini-btn')}
+  const canLock = host && mini && passAvailable
+  const lockTitle = T('Tıklamaları oyuna geçir', 'Pass clicks to the game') + ' · Ctrl + Shift + F10'
+  return `<header><div class="wrap top${passClicks ? ' pass-active' : ''}">
+    ${
+      canLock
+        ? `<div class="pass-hint" role="status">${I('LockKeyhole', 17)}
+      <span>${T('Tıklamalar oyuna gider', 'Clicks go to the game')}<small>${T('Kilidi aç', 'Unlock')}</small></span>
+      <kbd>Ctrl + Shift + F10</kbd></div>`
+        : ''
+    }
+    ${mini ? miniNav() : `<button class="brand" data-a="tab:guide"><img src="./pm.svg" alt="PM">PoeMatic</button><nav>${nav}</nav>`}
+    <div class="actions">
+    ${canLock ? iconBtn('toggle-pass', 'LockKeyhole', lockTitle, 'pass-control') : ''}
+    ${mini ? iconBtn('mini', 'PanelRightOpen', T('Genişlet', 'Expand'), 'mini-btn') : btn('mini', `<span>${T('Mini mod', 'Mini mode')}</span>`, 'PanelRightClose', 'btn mini-btn')}
     ${btn('language', db.lang.toUpperCase(), '', 'lang')}
     ${iconBtn('settings', 'Settings2', T('Ayarlar ve profiller', 'Settings and profiles'))}</div>
  </div></header>`
 }
 function banner() {
-  return `<section class="banner">
+  return `<section class="banner${tab === 'guide' ? '' : ' banner-compact'}">
     <div class="buildname"><div class="eyebrow">${I('Leaf', 16)} DRUID <i></i> ORACLE </div>
     <h1>Plants Oracle</h1>
     <div class="metas"><button data-a="patch" class="patch">${I('Sparkles', 14)} PoE 2 · 1.0 ${I('ChevronRight', 13)}</button>
@@ -216,6 +284,26 @@ function storyContent() {
     pos = list.indexOf(m),
     items = steps(m),
     done = count(items)
+  if (mini) {
+    const showStep = (s) => mark(s.id, t(s))
+    const remaining = items.filter((s) => !p.checked[s.id])
+    const completed = items.filter((s) => p.checked[s.id])
+    const location = list.map((a, i) => `${i + 1}. ${a.zone}  (${count(steps(a))}/${steps(a).length})`)
+    return `<div class="area hud-story">
+      <div class="hud-heading">
+        ${pos > 0 || p.stage > 0 ? iconBtn('prev', 'ChevronLeft', T('Önceki bölge', 'Previous zone')) : '<i></i>'}
+        <div class="picker"><h2>${E(m.zone)}</h2>${I('ChevronDown', 14)}${select('zone', location, pos, T('Bölge seç', 'Choose zone'))}</div>
+        ${labelDone(items)}
+        ${iconBtn('next', 'ChevronRight', T('Sonraki bölge', 'Next zone'))}
+      </div>
+      <div class="hud-rule">${bar(done, items.length)}<i></i></div>
+      <div class="steps">${remaining.map(showStep).join('')}
+      ${done ? `<details class="hud-done"><summary>${I('CheckCheck', 15)}${T('Tamamlananlar', 'Completed')} · ${done}${I('ChevronDown', 13)}</summary>${completed.map(showStep).join('')}</details>` : ''}</div>
+      <div class="row spread endrow">
+        ${btn('checkzone', T(remaining.length ? 'Tümünü işaretle' : 'İşaretleri kaldır', remaining.length ? 'Check all' : 'Uncheck all'), 'CheckCheck', 'textlink')}
+        ${btn('next', T('Sonraki bölge', 'Next zone') + I('ArrowRight', 14), '', 'textlink')}
+      </div></div>`
+  }
   return `<div class="area">
   <div class="row spread">
     <div class="eyebrow">${I('MapPin', 15)} ${act()} <i></i> ${T('Bölge', 'Zone')} ${pos + 1}/${list.length}</div>
@@ -223,12 +311,12 @@ function storyContent() {
   </div>
   <div class="row spread"><div class="picker"><h2>${E(m.zone)}</h2>${I('ChevronDown', 20)}${select(
     'zone',
-    list.map((a) => a.zone + '  (' + count(steps(a)) + '/' + a.steps.length + ')'),
+    list.map((a) => a.zone + '  (' + count(steps(a)) + '/' + steps(a).length + ')'),
     pos,
     T('Bölge seç', 'Choose zone'),
   )}</div>${labelDone(items)}</div>
   ${bar(done, items.length)}
-  <div class="steps">${items.map((s, i) => mark(s.id, t(s))).join('')}</div>
+  <div class="steps">${items.map((s) => mark(s.id, t(s))).join('')}</div>
   <div class="row spread endrow">${btn('checkzone', T(done === items.length ? 'İşaretleri kaldır' : 'Tümünü işaretle', done === items.length ? 'Uncheck all' : 'Check all'), 'CheckCheck', 'textlink')}
     ${btn('next', T('Sonraki bölge', 'Next zone') + I('ArrowRight', 16), '', 'primary')}</div>
  </div>`
@@ -258,13 +346,9 @@ function campaign() {
     ['notes', 'NotebookPen', T('Notlar', 'Notes')],
   ]
   const active = !ms().length && section === 'story' ? 'rewards' : section
-  const suggested =
-    log?.act &&
-    log.zone &&
-    zone()?.zone?.replace(/^the /i, '').toLowerCase() !== log.zone.replace(/^the /i, '').toLowerCase()
   return `<section class="panel campaign"><div class="panel-head"><h3>${I('BookOpen', 20)}${T('Kampanya', 'Campaign')}</h3>${labelDone(checks())}</div>
-  <div class="subtabs">${sections.map(([id, icon, name]) => btn('section:' + id, name, icon, id === active ? 'active' : '')).join('')}</div>
-  ${suggested ? `<div class="cf-bonuses row spread"><span>${E(log.zone)}</span>${btn('gotoArea', T('Bölgeye git', 'Go to zone'), 'MapPin', 'btn compact')}</div>` : ''}
+  <div class="subtabs">${sections.map(([id, icon, name]) => btn('section:' + id, name, icon, id === active ? 'active' : '')).join('')}${zoneToggle()}</div>
+  ${zoneHint()}${active === 'story' ? zoneRewards() : ''}
   ${active === 'notes' ? notes() : active === 'story' ? storyContent() : rewardContent()}</section>`
 }
 function rotation() {
@@ -295,7 +379,20 @@ function shortcut() {
   return `<section class="panel quick"><div class="row spread"><h3>${I('Search', 19)}${T('Satıcıda ara', 'Vendor search')}</h3>${btn('tab:gear', T('Tümü', 'All') + I('ChevronRight', 14), '', 'textlink')}</div>
  <div class="row spread"><span>Wand / Staff <small>· Spell</small></span>${btn('copy:0', T('Filtreyi kopyala', 'Copy filter'), 'Copy', 'btn compact')}</div></section>`
 }
-function localRoute() {
+const directionsFor = (plan) =>
+  passiveDirections(
+    plan.passives,
+    (plan.nodes ?? []).map((node) => node.hint),
+    db.lang,
+  )
+const treeFor = (plan, steps) =>
+  locatorRoute(
+    plan.ascendancy,
+    (plan.nodes ?? []).map((node) => node.hash),
+    steps,
+    character,
+  )
+function localRoute(dock = false) {
   const plan = sessionPlan || p.plan
   if (!plan?.nodes) return ''
   const from = sessionPlan ? 'pinned-' + plan.fingerprint + '-' : 'import-'
@@ -303,21 +400,46 @@ function localRoute() {
     ({ hash, hint }, i) => hint && !p.checked[from + 'passives' + i] && !character?.passives.includes(hash),
   )
   if (i < 0) return ''
+  const steps = directionsFor(plan)
+  const step = steps[i]
+  if (dock) {
+    const number = step.label?.match(/\d+/)?.[0]
+    const title = step.label
+      ? `<span class="passive-point" data-number="${E(number)}">${E(step.label)}</span><span><b>${E(step.name)}</b>${step.target ? '<small class="passive-target">' + I('ArrowRight', 12) + E(step.target) + '</small>' : ''}</span>`
+      : `<span>${E(step.text)}</span>`
+    return `<section class="passive-next hud-passive" aria-label="${E(plan.name)}">
+      ${passiveMark(from + 'passives' + i, title, treeFor(plan, steps), i)}
+      ${iconBtn('tab:profile', 'ListChecks', T('Tüm pasifler', 'All passives') + ' · ' + plan.name)}
+    </section>`
+  }
+  const hint = step.label
+    ? '<span class="passive-point">' +
+      E(step.label) +
+      '</span> · <b>' +
+      E(step.name) +
+      '</b>' +
+      (step.target
+        ? '<small class="passive-target">' + I('ArrowRight', 13) + E(step.target) + '</small>'
+        : '')
+    : E(step.text)
   return (
-    '<section class="panel quick"><div class="row spread"><h3>' +
+    '<section class="panel quick passive-next"><div class="row spread"><h3>' +
     I('Waypoints', 17) +
     E(plan.name) +
     '</h3>' +
     btn('tab:profile', T('Tümü', 'All'), 'ArrowRight', 'textlink') +
     '</div>' +
-    mark(from + 'passives' + i, E(plan.nodes[i].hint)) +
+    passiveMark(from + 'passives' + i, hint, treeFor(plan, steps), i) +
     '</section>'
   )
 }
 function guide() {
   const n = checks(),
     m = zone()
-  return `<div class="columns"><div class="stack">${localRoute()}${campaign()}
+  const journey = mini
+    ? campaign() + (section === 'story' ? localRoute(true) : '')
+    : localRoute() + campaign()
+  return `<div class="columns"><div class="stack journey">${journey}
  <div class="panel summary"><div class="row spread"><b>${act()} · ${T('Toplam ilerleme', 'Overall progress')}</b><span>${n.length ? Math.round((count(n) * 100) / n.length) : 0}%</span></div>${bar(count(n), n.length)}
  <div class="row spread">${btn('section:rewards', count(qs()) + ' / ' + qs().length + ' ' + T('ödül', 'rewards'), 'Gift', 'textlink')}${m ? link(m.src, T('Bölge kaynağı', 'Zone source')) : ''}</div></div>
  </div><aside class="stack">${rotation()}${shortcut()}${btn('patch', T('1.0’da neler değişti?', 'What changed in 1.0?') + I('ChevronRight', 16), 'Sparkles', 'patchbox')}</aside></div>`
@@ -345,19 +467,31 @@ function skillPanel() {
 }
 function passives() {
   const ids = character?.passives || []
+  const generalTree = locatorRoute(
+    'Druid1',
+    route.map(([hash]) => hash),
+    route.map((_, i) => ({ label: T(i + 1 + '. puan', 'Point ' + (i + 1)) })),
+    character,
+  )
+  const oracleTree = locatorRoute(
+    'Druid1',
+    oracle.map(([hash]) => hash),
+    oracle.map((_, i) => ({ label: T(i + 1 + '. puan', 'Point ' + (i + 1)) })),
+    character,
+  )
   const status = (hash) =>
     ids.includes(hash) ? `<small class="live">${T('Karakterde', 'Allocated')}</small>` : ''
   return `<div class="columns"><div class="panel">${localRoute()}${head(T('Genel pasif rotası', 'General passive route'), 'Waypoints', planBtn())}
- <div class="pad"><p>${T('Sayılar harcanan normal puanları gösterir. İsimleri ağaçta ara. Ara düğümleri oyunda görmek için .build dosyasını kullan.', 'Numbers show regular points spent. Search the tree by name. Open the .build in-game for all travel nodes.')}</p>
+ <div class="pad"><p>${T('Sayılar harcanan normal puanları gösterir. Ağaçta yerini görmek için pasifin adına tıkla. Oklarla ara düğümleri inceleyebilirsin.', 'Numbers show regular points spent. Click a passive name to locate it on the tree. Use the arrows to inspect the points in between.')}</p>
  <div class="pathlist">${route
    .slice(0, limits[p.stage])
    .map(([hash, id, name], i) =>
      name
-       ? `<div class="row"><span class="point">${i + 1}</span>${mark('node' + hash, `<b>${name}</b>${status(hash)}`)}${iconBtn('clip:' + name, 'Copy', T('Kopyala', 'Copy'))}</div>`
+       ? `<div class="row"><span class="point">${i + 1}</span>${passiveMark('node' + hash, `<b>${name}</b>${status(hash)}`, generalTree, i)}${iconBtn('clip:' + name, 'Copy', T('Kopyala', 'Copy'))}</div>`
        : '',
    )
    .join('')}</div></div></div>
- <aside class="stack">${box('Oracle · ' + ascend[p.stage] + '/8', oracle.map(([hash, id, name], i) => (i % 2 ? `<div class="asc ${i >= ascend[p.stage] ? 'future' : ''}">${mark('node' + hash, `<small>${i + 1} / 8</small><b>${name}</b>${status(hash)}`)}</div>` : '')).join('') + txt('The Unseen Path, Comradery gibi özel düğümleri gösterir. The Lesser Harm’dan sonra Forced Outcome al. Son çift Fateful Vision ile Align Fate açar.', 'The Unseen Path reveals nodes such as Comradery. Take The Lesser Harm before Forced Outcome. The last pair grants Align Fate via Fateful Vision.') + link('https://poe2db.tw/us/Oracle', 'Oracle'), 'Orbit')}
+ <aside class="stack">${box('Oracle · ' + ascend[p.stage] + '/8', oracle.map(([hash, id, name], i) => (i % 2 ? `<div class="asc ${i >= ascend[p.stage] ? 'future' : ''}">${passiveMark('node' + hash, `<small>${i + 1} / 8</small><b>${name}</b>${status(hash)}`, oracleTree, i)}</div>` : '')).join('') + txt('The Unseen Path, Comradery gibi özel düğümleri gösterir. The Lesser Harm’dan sonra Forced Outcome al. Son çift Fateful Vision ile Align Fate açar.', 'The Unseen Path reveals nodes such as Comradery. Take The Lesser Harm before Forced Outcome. The last pair grants Align Fate via Fateful Vision.') + link('https://poe2db.tw/us/Oracle', 'Oracle'), 'Orbit')}
  ${box('Wildsurge Incantation', txt('48. normal puandaki bağlantıdan bir puanla ulaşılır. %50 daha fazla hasar ve yarı maliyet karşılığında süre %75 kısalır. Bu rota uzun boss pencereleri için onu atlar. Zaten seviyorsan tut ve bir sonraki hedefi bir puan ertele.', 'One point off the route after point 48. 50% more damage and half cost, but 75% less duration. We skip it for longer boss windows. If you like it, keep it and delay the next target one point.') + link('https://poe2db.tw/us/Wildsurge_Incantation', 'PoE2DB'), 'Leaf')}
  ${box(T('Yeniden dağıtım', 'Respec'), txt('Önce yeni bağlantıyı tamamla. Mevcut yolun kopmayacağından emin olunca gereksiz uçları geri al. INT ve STR’yi taşlarının ihtiyacına göre seç.', 'Finish new connections before refunding old branches. Keep enough INT and STR for your gems.') + txt('Entwined Realities çevredeki küçük düğümlere erişimi sınırlar. Bu rotada Blackflame Covenant veya Elemental Equilibrium gerekmiyor.', 'Entwined Realities has limited reach. This route needs neither Blackflame Covenant nor Elemental Equilibrium.'))}</aside></div>`
 }
@@ -405,16 +539,18 @@ function profile() {
   const auth =
     oauth === 'unavailable'
       ? txt(
-          'GGG şu anda yeni uygulama kaydı almıyor. Onaylı PoeMatic istemcisi yok. PoB veya karakter JSON’u ile devam edebilirsin.',
-          'GGG is not processing new registrations. No approved PoeMatic client is configured. Use PoB or a character JSON file.',
+          'Bu sürümde doğrudan hesap bağlantısı kapalı. Karakterini PoB 2 kaydı veya GGG karakter JSON dosyasıyla açabilirsin.',
+          'Direct login is disabled in this build. Open your character from a PoB 2 save or a GGG character JSON file.',
         ) +
         link(
           'https://www.pathofexile.com/developer/docs#gettingstarted',
-          T('GGG kayıt durumu', 'GGG registration status'),
+          T('GGG geliştirici rehberi', 'GGG developer guide'),
         )
       : `${btn('login', T('PoE hesabına bağlan', 'Connect PoE account'), 'Link2')}${oauth === 'connected' ? btn('logout', T('Bağlantıyı kes', 'Disconnect'), 'X') : ''}
    ${characters.map((ch, i) => btn('character:' + i, E(ch.name) + ' · ' + E(ch.level), 'UserRound', 'btn pick')).join('')}`
   const prefix = sessionPlan ? 'pinned-' + plan.fingerprint + '-' : 'import-'
+  const directions = plan ? directionsFor(plan) : []
+  const importedTree = plan ? treeFor(plan, directions) : null
   const imported = plan
     ? `<section class="panel">${head(E(plan.name), 'ScrollText', iconBtn('dropplan', 'Trash2', T('Kaldır', 'Remove')))}
   <div class="pad">${sourcePlan ? btn('draft-plan', T('Kopyasını düzenle', 'Edit a copy'), 'PenLine', 'btn compact') : ''}<p>${T('İçe aktarılan hedefler', 'Imported targets')} · ${plan.duplicates} ${T('tekrarlı pasif', 'duplicate passives')}</p>
@@ -427,7 +563,21 @@ function profile() {
   ]
     .map(
       ([key, label]) =>
-        `<details><summary>${label} · ${plan[key].length}</summary>${plan[key].map((v, i) => mark(prefix + key + i, `<b>${E(v.name || v)}</b><small>${E(v.links?.join(' · '))}</small><p>${E(key === 'passives' ? plan.nodes?.[i]?.hint : v.hint)}</p>`)).join('')}</details>`,
+        `<details><summary>${label} · ${plan[key].length}</summary>${plan[key]
+          .map((v, i) =>
+            key === 'passives'
+              ? passiveMark(
+                  prefix + key + i,
+                  `<b>${E(v)}</b><small>${E(directions[i]?.text)}</small>`,
+                  importedTree,
+                  i,
+                )
+              : mark(
+                  prefix + key + i,
+                  `<b>${E(v.name || v)}</b><small>${E(v.links?.join(' · '))}</small><p>${E(v.hint)}</p>`,
+                ),
+          )
+          .join('')}</details>`,
     )
     .join('')}</div></section>`
     : ''
@@ -445,21 +595,13 @@ function profile() {
  <aside class="stack">${box(
    T('Oyun günlüğü', 'Game log'),
    txt(
-     'Oyunun logs klasöründeki Client.txt dosyasını seç. Son bölge ve seviye kayıtlarını yerelde okur. Grup üyeleri de görünebilir. Görevleri işaretlemez.',
-     'Select logs/Client.txt from the game folder. Reads recent area and level events locally. Party members may appear. No quests are checked.',
-   ) +
-     `<div class="row">${btn('log', 'Client.txt', 'FileUp')}${watch ? btn('unwatch', T('Durdur', 'Stop'), 'X') : ''}</div>${
-       log
-         ? `<p>${E(log.zone || log.area || '—')} ${log.act ? '· Act ' + log.act : ''}</p>${log.act ? btn('gotoArea', T('Bölgeye git', 'Go to zone'), 'MapPin') : ''}<p>${T('Son seviye kayıtları', 'Latest level records')}</p>${
-             log.levels
-               .slice(0, 8)
-               .map((c, i) =>
-                 btn('level:' + i, E(c.name) + ' · ' + E(c.className) + ' · ' + c.level, 'Plus', 'btn pick'),
-               )
-               .join('') || '—'
-           }`
-         : ''
-     }`,
+     desktopZones
+       ? 'Oto, çalışan PoE 2’nin Client.txt dosyasından bölgeyi bulur. Elle dosya seçersen seviye kayıtları da görünür. Görevleri sen işaretlersin.'
+       : 'Oyunun logs klasöründen Client.txt seç. Desteklenen tarayıcılarda Oto, bölge değiştikçe rehberi günceller. Görevleri sen işaretlersin.',
+     desktopZones
+       ? 'Auto follows the running game’s area through Client.txt. Select a file manually to see level events too. You check off quests yourself.'
+       : 'Select logs/Client.txt in the game folder. Supported browsers can follow zone changes with Auto. You check off quests yourself.',
+   ) + `<div id="log-options">${logOptions()}</div>`,
    'RefreshCw',
  )}
  ${box('Path of Exile · OAuth', auth, 'LockKeyhole')}
@@ -467,6 +609,22 @@ function profile() {
 }
 
 function render() {
+  locations.length = 0
+  if (tab === 'guide' && section !== 'notes' && !dialog.open) {
+    if (newArea && mini && section === 'story') window.scrollTo(0, 0)
+    newArea = false
+    zoneDirty = false
+    if (pendingRoute) {
+      const target = pendingRoute
+      pendingRoute = null
+      if (!atRoute(target)) {
+        const keepRewards = section === 'rewards' && ms().length
+        goToRoute(target)
+        if (keepRewards) section = 'rewards'
+        save()
+      }
+    }
+  }
   studio.dispose()
   const last = document.activeElement?.dataset?.key
   document.documentElement.lang = db.lang
@@ -477,22 +635,14 @@ function render() {
   app.innerHTML =
     header() +
     `<main class="wrap">${
-      mini
-        ? `<div class="minihead">${select('stage', stageNames, p.stage, 'Act')}${select(
-            'tab',
-            tabs().map((x) => x[2]),
-            tabs().findIndex((a) => a[0] === tab),
-            T('Sayfa', 'Page'),
-          )}</div>`
-        : tab === 'craft' || tracked
-          ? ''
-          : studio.followed()
-            ? campaignStages()
-            : banner()
+      mini || tab === 'craft' || tracked ? '' : studio.followed() ? campaignStages() : banner()
     }${tracked ? studio.followedView(tab, campaign, mini ? '' : campaignStages(), tab === 'gear' ? compare.render() : '') : (tab === 'gear' ? compare.render() : '') + current()}</main>
- <footer class="wrap"><span>PoeMatic v0.2.0 · ${T('Cihazında saklanır', 'Saved locally')}</span><span>This product isn't affiliated with or endorsed by Grinding Gear Games in any way.</span>${link('https://hikan-teki.github.io/PoeMatic/showcase/', T('Tanıtım', 'Product tour'))}${link(repo, 'GitHub')}</footer>`
+ <footer class="wrap"><span>PoeMatic v0.3.0 · ${T('Cihazında saklanır', 'Saved locally')}</span><span>This product isn't affiliated with or endorsed by Grinding Gear Games in any way.</span>${link('https://hikan-teki.github.io/PoeMatic/showcase/', T('Tanıtım', 'Product tour'))}${link(repo, 'GitHub')}</footer>`
   if (tab === 'craft') studio.after()
-  if (last) app.querySelector('[data-key="' + CSS.escape(last) + '"]')?.focus({ preventScroll: true })
+  if (last) {
+    const previous = app.querySelector('[data-key="' + CSS.escape(last) + '"]')
+    if (!previous?.closest('.hud-done')) previous?.focus({ preventScroll: true })
+  }
   if (!mini && tab !== 'craft') {
     const el = app.querySelector('.stagebar .selected')
     el.parentElement.scrollLeft =
@@ -500,24 +650,42 @@ function render() {
   }
 }
 function modal(title, body) {
+  clearLocation()
   dialog.innerHTML = `<div class="panel-head"><h3>${title}</h3>${iconBtn('close', 'X', T('Kapat', 'Close'))}</div><div class="pad modal">${body}</div>`
   if (!dialog.open) dialog.showModal()
 }
 function settings() {
+  const opacity = host
+    ? `<div class="hud-opacity"><label for="hud-opacity">${T('Mini pencere opaklığı', 'Mini window opacity')}<output for="hud-opacity" id="hud-value">${hudOpacity}%</output></label>
+    <input type="range" id="hud-opacity" min="65" max="100" value="${hudOpacity}"></div>`
+    : ''
   modal(
     T('Ayarlar ve profiller', 'Settings and profiles'),
-    `<label>${T('Aktif profil', 'Active profile')}${select(
-      'profile',
-      db.profiles.map((q) => q.name),
-      db.active,
-      'Profile',
-    )}</label>
+    opacity +
+      `<label>${T('Aktif profil', 'Active profile')}${select(
+        'profile',
+        db.profiles.map((q) => q.name),
+        db.active,
+        'Profile',
+      )}</label>
  <div class="row formrow"><label>${T('Profil adı', 'Profile name')}<input id="name" maxlength="36" value="${E(p.name)}"></label><label>${T('Seviye', 'Level')}<input id="lvl" type="number" min="1" max="100" value="${p.level || ''}"></label></div>
  <div class="row spread">${btn('new', T('Yeni profil', 'New profile'), 'Plus')}${btn('apply', T('Kaydet', 'Save'), 'Check', 'primary')}</div>
  <hr><div class="row spread">${btn('backup', T('Yedekle', 'Export progress'), 'FileDown')}${btn('restore', T('Yedeği aç', 'Restore'), 'FileUp')}</div>
  ${txt('Yedek yeni profile açılır. Dışarıdan açtığın .build ve ona ait tikler yedeklenmez.', 'Restores to a new profile. Imported .build files and their checks are excluded.')}
  <div class="row spread">${planBtn()}${link(repo + '/releases/latest', 'Windows · ZIP')}</div>
- ${txt('Windows’ta mini mod hep üstte kalır. Ctrl + Shift + Space pencereyi gizler veya gösterir. Tarayıcıda mini mod yalnızca görünümü daraltır.', 'On Windows mini mode stays on top. Ctrl + Shift + Space hides or shows the window. Browser mini mode only narrows the view.')}
+ ${
+   host
+     ? `<section class="mini-help">
+    <h3>${I('PanelRightOpen', 17)}${T('Oyunda mini mod', 'In-game mini mode')}</h3>
+    <p>${T('Rehberin üstte kalması için PoE 2’de kenarlıksız tam ekranı seç.', 'Use Windowed Fullscreen in PoE 2 to keep the guide on top.')}</p>
+    <p><kbd>Ctrl + Shift + Space</kbd> ${T('Pencereyi gizler veya gösterir.', 'Show or hide the window.')}</p>
+    <p><kbd>Ctrl + Shift + F10</kbd> ${mini && !passAvailable ? T('Kısayol kullanılamıyor. Tıklamalar PoeMatic’te kalır.', 'Shortcut unavailable. Clicks stay in PoeMatic.') : T('Mini modda tıklamaları oyuna geçirir. Tekrar basınca rehberi kullanabilirsin.', 'In mini mode, send clicks to the game. Press again to use the guide.')}</p>
+ </section>`
+     : txt(
+         'Windows’ta mini mod hep üstte kalır. Ctrl + Shift + Space pencereyi gizler veya gösterir. Tarayıcıda mini mod yalnızca görünümü daraltır.',
+         'On Windows mini mode stays on top. Ctrl + Shift + Space hides or shows the window. Browser mini mode only narrows the view.',
+       )
+ }
  ${db.profiles.length > 1 ? btn('delete', T('Profili sil', 'Delete profile'), 'Trash2', 'textlink warn') : ''}`,
   )
 }
@@ -558,6 +726,8 @@ function switchProfile(index) {
   if (oauth !== 'unavailable') host?.postMessage('logout')
   db.active = index
   p = db.profiles[index]
+  if (desktopZones && p.autoZone === undefined) p.autoZone = false
+  if (desktopZones && p.autoZone === true) startNativeZones()
   tab = 'guide'
   section = 'story'
   dialog.close()
@@ -615,11 +785,139 @@ function useCharacter(snapshot) {
   p.level = character.level
   if (leagues.includes(character.league)) p.league = leagues.indexOf(character.league)
 }
-function stopLog() {
-  if (watch) clearInterval(watch.timer)
-  watch = null
+const zoneAuto = () => zoneState !== 'off' || !!watch?.auto
+const atRoute = (target) => target?.stage === p.stage && zone()?.id === target.id
+function goToRoute(target) {
+  changeStage(target.stage)
+  if (target.preview) townPreview = target.id
+  else p.zones[stage()] = target.id
 }
-async function openLog() {
+function zoneStatus() {
+  if (!zoneAuto()) return ''
+  if (zoneState === 'waiting') return T('PoE 2 bekleniyor', 'Waiting for PoE 2')
+  if (zoneState === 'missing') return T('Client.txt bekleniyor', 'Waiting for Client.txt')
+  if (zoneState === 'unavailable')
+    return T(
+      'Günlük okunamadı. Karakter sekmesinden dosya seçebilirsin.',
+      'Cannot read the log. Choose a file under Character.',
+    )
+  if (!log?.area) return T('Bölge bekleniyor', 'Waiting for an area')
+  if (log.zone && log.area.endsWith('_town')) return T('Kamptasın', 'In camp') + ' · ' + log.zone
+  if (!detectedRoute) return (log.zone || log.area) + ' · ' + T('Rehber yerini koruyor', 'Keeping your place')
+  return ''
+}
+function zoneToggle() {
+  if (!desktopZones && !watch && !window.showOpenFilePicker) return ''
+  const on = zoneAuto()
+  const title = on
+    ? T('Otomatik bölge takibini kapat', 'Turn off automatic zone tracking')
+    : desktopZones || watch
+      ? T('Bölgeyi Client.txt üzerinden otomatik takip et', 'Follow your area automatically from Client.txt')
+      : T('Otomatik takip için Client.txt seç', 'Choose Client.txt to follow your area')
+  const state = on && !log?.area ? ' waiting' : ''
+  const detail = zoneStatus() || log?.zone
+  return `<button class="zone-toggle${state}" data-a="zone-auto" aria-pressed="${on}"
+    aria-label="${E(title)}" title="${E(title + (detail ? ' · ' + detail : ''))}">${I('Crosshair', 14)}
+    ${on ? T('Oto', 'Auto') : T('Elle', 'Manual')}</button>`
+}
+function zoneHint() {
+  if (detectedRoute && !atRoute(detectedRoute))
+    return `<div class="zone-hint" role="status">${I('MapPin', 14)}<span>${E(log.zone)}</span>${btn('gotoArea', T('Bölgeye git', 'Go to zone'), 'ArrowRight', 'textlink')}</div>`
+  const detail =
+    zoneStatus() ||
+    (zoneAuto() && log?.zone && log.zone !== zone()?.zone ? T('Oyunda', 'In game') + ' · ' + log.zone : '')
+  return detail
+    ? `<div class="zone-hint" role="status">${I('MapPin', 14)}<span>${E(detail)}</span></div>`
+    : ''
+}
+function zoneRewards() {
+  if (!zoneAuto() || !log?.zone || log.area.endsWith('_town') || (detectedRoute && !atRoute(detectedRoute)))
+    return ''
+  const here = (quests['a' + log.act] || []).filter(
+    (q) =>
+      q.zone === log.zone ||
+      (log.area === 'G3_10' && q.id === 'a3-chaos') ||
+      (log.area === 'G4_13' && q.id === 'a4-runeseeker'),
+  )
+  if (!here.length) return ''
+  const completed = count(here)
+  return `<details class="zone-rewards" ${!detectedRoute && completed < here.length ? 'open' : ''}>
+    <summary>${I('Gift', 15)}<span>${here.length === 1 ? E(here[0].reward) : T('Bu bölgedeki ödüller', 'Rewards in this area')}</span>${labelDone(here)}${I('ChevronDown', 14)}</summary>
+    ${here.map((q) => `<div class="reward">${mark(q.id, `<b>${E(q.name)}</b>`, `${here.length > 1 ? '<strong>' + E(q.reward) + '</strong>' : ''}<p>${t(q)}</p>`)}${link(q.src, '', 'icon')}</div>`).join('')}
+  </details>`
+}
+function logOptions() {
+  return `<div class="row">${zoneToggle()}${btn('log', 'Client.txt', 'FileUp')}${watch ? btn('unwatch', T('Durdur', 'Stop'), 'X') : ''}</div>
+    ${zoneStatus() ? `<p>${E(zoneStatus())}</p>` : ''}
+    ${log?.area && !zoneStatus() ? `<p>${E(log.zone || log.area)} ${log.act ? '· Act ' + log.act : ''}</p>` : ''}
+    ${detectedRoute ? btn('gotoArea', T('Bölgeye git', 'Go to zone'), 'MapPin') : ''}
+    ${
+      log?.levels.length
+        ? `<p>${T('Son seviye kayıtları', 'Latest level records')}</p>${log.levels
+            .slice(0, 8)
+            .map((c, i) =>
+              btn('level:' + i, E(c.name) + ' · ' + E(c.className) + ' · ' + c.level, 'Plus', 'btn pick'),
+            )
+            .join('')}`
+        : ''
+    }`
+}
+// Focus stays with the editor. The next visit to the guide consumes only the latest
+// area event. A manual preview stays put when the log grows without a new zone.
+function refreshZoneView() {
+  if (!zoneDirty || dialog.open) return
+  if (tab === 'profile' && $('log-options')) $('log-options').innerHTML = logOptions()
+  if (
+    tab === 'guide' &&
+    section !== 'notes' &&
+    !document.querySelector('textarea:focus,input:not([type=checkbox]):focus,select:focus')
+  )
+    render()
+}
+dialog.addEventListener('close', refreshZoneView)
+document.addEventListener('focusout', () => {
+  if (zoneDirty && tab === 'guide') requestAnimationFrame(refreshZoneView)
+})
+function receiveLog(next) {
+  if (log?.area !== next?.area) {
+    townPreview = null
+    newArea = Boolean(next?.area && zoneAuto())
+    detectedRoute = next?.area ? campaignTarget(next.area, p) : null
+    pendingRoute = zoneAuto() ? detectedRoute : null
+  }
+  log = next
+  zoneDirty = true
+  refreshZoneView()
+}
+function startNativeZones() {
+  zoneState = 'starting'
+  host.postMessage('zones-start:' + ++zoneSubscription)
+}
+function stopLog() {
+  townPreview = null
+  newArea = false
+  if (zoneState !== 'off') {
+    ++zoneSubscription
+    host.postMessage('zones-stop')
+  }
+  if (watch) clearInterval(watch.timer)
+  watch = log = detectedRoute = pendingRoute = null
+  zoneState = 'off'
+  zoneDirty = false
+}
+async function toggleZones() {
+  if (watch) {
+    watch.auto = !watch.auto
+    townPreview = null
+    pendingRoute = watch.auto ? detectedRoute : null
+  } else if (desktopZones) {
+    p.autoZone = !zoneAuto()
+    stopLog()
+    if (p.autoZone) startNativeZones()
+  } else await openLog(true)
+}
+async function openLog(auto = false) {
+  const dest = p
   if (!window.showOpenFilePicker) return choose('log', '.txt')
   let handle
   try {
@@ -631,37 +929,34 @@ async function openLog() {
     if (error.name !== 'AbortError') choose('log', '.txt')
     return
   }
+  if (dest !== p) return
   if (handle.name.toLowerCase() !== 'client.txt') throw Error()
   stopLog()
-  let stamp = 0
+  let stamp = null
   const tick = async () => {
     if (busy || watch?.handle !== handle) return
     busy = true
     try {
       const f = await handle.getFile()
-      if (f.lastModified === stamp) return
+      const revision = f.lastModified + ':' + f.size
+      if (revision === stamp) return
       const next = await readLog(f)
       if (watch?.handle !== handle) return
-      stamp = f.lastModified
+      stamp = revision
       if (JSON.stringify(log) === JSON.stringify(next)) return
-      log = next
-      if (
-        (tab === 'profile' || tab === 'guide') &&
-        !dialog.open &&
-        !document.querySelector('textarea:focus,input:focus,select:focus')
-      )
-        render()
-      else if (log.zone) toast(log.zone)
+      receiveLog(next)
     } catch {
       if (watch?.handle === handle) {
         stopLog()
+        zoneDirty = true
+        refreshZoneView()
         toast(T('Günlük izleme durdu.', 'Log watch stopped.'))
       }
     } finally {
       busy = false
     }
   }
-  watch = { handle, timer: setInterval(tick, 5000) }
+  watch = { handle, timer: setInterval(tick, 5000), auto }
   await tick()
 }
 function choose(mode, accept) {
@@ -681,8 +976,13 @@ $('upload').onchange = async (e) => {
   const file = e.target.files[0]
   if (!file) return
   try {
-    if (fileMode === 'log') log = await readLog(file)
-    else {
+    if (fileMode === 'log') {
+      const dest = p
+      const next = await readLog(file)
+      if (dest !== p) return
+      stopLog()
+      receiveLog(next)
+    } else {
       if (file.size > (fileMode === 'snapshot' ? 4194304 : 524288)) throw Error()
       const text = (await file.text()).trim()
       if (fileMode === 'restore') restore(JSON.parse(text))
@@ -712,13 +1012,17 @@ $('upload').onchange = async (e) => {
   }
 }
 function changeStage(index) {
+  pendingRoute = null
+  townPreview = null
   p.stage = index
   section = ms().length ? 'story' : 'rewards'
   openSkill = ''
 }
 function move(delta) {
+  pendingRoute = null
   const list = ms()
   const next = list[list.indexOf(zone()) + delta]
+  townPreview = null
   if (next) p.zones[stage()] = next.id
   else if (stages[p.stage + delta]) {
     changeStage(p.stage + delta)
@@ -736,16 +1040,25 @@ document.addEventListener('change', (e) => {
     selectId = el.dataset.select,
     i = Number(el.value)
   if (key) setCheck(key, el.checked)
-  else if (selectId === 'zone') p.zones[stage()] = ms()[i].id
-  else if (selectId === 'league') p.league = i
+  else if (selectId === 'zone') {
+    pendingRoute = null
+    townPreview = null
+    p.zones[stage()] = ms()[i].id
+  } else if (selectId === 'league') p.league = i
   else if (selectId === 'profile') switchProfile(i)
   else if (selectId === 'stage') changeStage(i)
   else if (selectId === 'tab') tab = tabs()[i][0]
   else return
   save()
   render()
+  if (mini && ['zone', 'tab', 'stage'].includes(selectId)) window.scrollTo(0, 0)
 })
 document.addEventListener('input', (e) => {
+  if (e.target.id === 'hud-opacity') {
+    hudOpacity = e.target.valueAsNumber
+    $('hud-value').textContent = hudOpacity + '%'
+    host?.postMessage('hud-opacity:' + hudOpacity)
+  }
   if (e.target.id === 'notes') {
     p.note = e.target.value
     save()
@@ -758,6 +1071,7 @@ async function copy(value) {
   try {
     await navigator.clipboard.writeText(value)
     toast(T('Kopyalandı', 'Copied') + (value.length < 75 ? ' · ' + value : ''))
+    return true
   } catch {
     modal(T('Kopyala', 'Copy'), `<input id="manual" readonly value="${E(value)}">`)
     $('manual').select()
@@ -769,6 +1083,8 @@ document.addEventListener('click', async (e) => {
   const [a, v] = action.split(':')
   try {
     switch (a) {
+      case 'locate':
+        return openLocation(locations[Number(v)])
       case 'compare':
         return compare.action(v)
       case 'craft':
@@ -844,6 +1160,9 @@ document.addEventListener('click', async (e) => {
         if (host) return host.postMessage('toggle-mini')
         mini = !mini
         break
+      case 'toggle-pass':
+        if (host && mini && passAvailable && !passClicks) host.postMessage('toggle-pass')
+        return
       case 'apply':
         p.name = $('name').value.trim() || p.name
         p.level = Math.min(100, Math.max(0, Math.round(Number($('lvl').value))))
@@ -859,7 +1178,7 @@ document.addEventListener('click', async (e) => {
         }
         break
       case 'backup': {
-        const { plan, following, ...rest } = p
+        const { plan, following, autoZone, ...rest } = p
         rest.checked = Object.fromEntries(
           Object.entries(p.checked).filter(([k]) => !/^(import-|cf-|pinned-)/.test(k)),
         )
@@ -893,6 +1212,9 @@ document.addEventListener('click', async (e) => {
       case 'character':
         requestedProfile = p
         return host?.postMessage('character:' + characters[+v].name)
+      case 'zone-auto':
+        await toggleZones()
+        break
       case 'log':
         await openLog()
         break
@@ -902,14 +1224,10 @@ document.addEventListener('click', async (e) => {
         break
       case 'unwatch':
         stopLog()
-        log = null
         break
       case 'gotoArea': {
-        changeStage(log.act - 1)
-        const norm = (x) => x.toLowerCase().replace(/^the /, '').trim()
-        const m = ms().find((m) => norm(m.zone) === norm(log.zone))
-        if (m) p.zones[stage()] = m.id
-        else toast(T('Act bulundu. Bölgeyi listeden seç.', 'Act detected. Select the zone from the list.'))
+        if (!detectedRoute) return
+        goToRoute(detectedRoute)
         tab = 'guide'
         break
       }
@@ -924,12 +1242,34 @@ document.addEventListener('click', async (e) => {
     render()
     if (['skill', 'expand'].includes(a) && openSkill)
       document.querySelector('[data-a="expand:' + openSkill + '"]')?.scrollIntoView({ block: 'nearest' })
-    if (a === 'tab' || a === 'mini') window.scrollTo(0, 0)
+    if (a === 'tab' || a === 'mini' || (mini && ['next', 'prev', 'gotoArea', 'section'].includes(a)))
+      window.scrollTo(0, 0)
   } catch (err) {
     if (err.name !== 'AbortError') invalid()
   }
 })
 host?.addEventListener('message', async ({ data }) => {
+  if (!data || typeof data !== 'object') return
+  if (typeof data.zoneDefault === 'boolean') {
+    if (desktopZones) return
+    desktopZones = true
+    if (data.zoneDefault && p.autoZone === undefined) {
+      p.autoZone = true
+      save()
+    }
+    if (p.autoZone && !watch) startNativeZones()
+    zoneDirty = true
+    refreshZoneView()
+    return
+  }
+  if ('zoneSubscription' in data) {
+    if (data.zoneSubscription !== zoneSubscription || zoneState === 'off') return
+    const event = data.event
+    if (!['watching', 'waiting', 'missing', 'unavailable'].includes(event?.zoneFeed)) return
+    zoneState = event.zoneFeed
+    receiveLog(zoneState === 'watching' ? { ...areaInfo(event.area), levels: [] } : null)
+    return
+  }
   if (detached && (data.pobXml || data.companion)) return
   if (data.companion === 'unavailable') {
     stale = true
@@ -960,6 +1300,7 @@ host?.addEventListener('message', async ({ data }) => {
       const repeat = !!syncedAt
       syncedAt = new Date().toLocaleTimeString()
       character = snapshot
+      if (dialog.open && disposeLocator) locationDirty = true
       if (
         !dialog.open &&
         !document.querySelector('textarea:focus,input:focus,select:focus') &&
@@ -974,7 +1315,17 @@ host?.addEventListener('message', async ({ data }) => {
   }
   if (typeof data?.mini === 'boolean') {
     mini = data.mini
+    if (Number.isInteger(data.hudOpacity) && data.hudOpacity >= 65 && data.hudOpacity <= 100)
+      hudOpacity = data.hudOpacity
+    passAvailable = mini && data.passAvailable === true
+    passClicks = passAvailable && data.passClicks === true
     render()
+    return
+  }
+  if (typeof data.passClicks === 'boolean') {
+    // A hotkey can arrive while a note or map is open. Preserve the page and focus.
+    passClicks = mini && passAvailable && data.passClicks
+    app.querySelector('.top')?.classList.toggle('pass-active', passClicks)
     return
   }
   if (['characters', 'detail'].includes(data.oauth) && requestedProfile !== p) return

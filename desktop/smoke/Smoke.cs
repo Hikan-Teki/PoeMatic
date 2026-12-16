@@ -20,10 +20,13 @@ namespace PoeMatic
             Directory.CreateDirectory(root);
             File.WriteAllText(Path.Combine(root, "index.html"),
                 "<!doctype html><title>Fixture</title><script>" +
-                "window.chrome.webview.addEventListener('message', e => { if ('mini' in e.data) window.mini = e.data.mini });" +
+                "window.chrome.webview.addEventListener('message', e => {" +
+                "if ('mini' in e.data) window.mini = e.data.mini;" +
+                "if ('zoneDefault' in e.data) window.zoneDefault = e.data.zoneDefault; });" +
                 "</script>");
             var destination = Path.Combine(root, Guid.NewGuid() + ".json");
-            using (var window = new CompanionWindow(name => Path.ChangeExtension(destination, Path.GetExtension(name)))
+            var zones = new ZoneBridgeSmoke(root);
+            using (var window = new CompanionWindow(name => Path.ChangeExtension(destination, Path.GetExtension(name)), zones.Create)
                 { Opacity = 0, ShowInTaskbar = false })
             {
                 var handle = window.Handle;
@@ -31,8 +34,8 @@ namespace PoeMatic
                 {
                     try
                     {
-                        var run = Check(window, root, destination);
-                        if (await Task.WhenAny(run, Task.Delay(30000)) != run)
+                        var run = Check(window, root, destination, zones);
+                        if (await Task.WhenAny(run, Task.Delay(45000)) != run)
                             throw new TimeoutException("WebView2 smoke test timed out.");
                         await run;
                     }
@@ -53,7 +56,7 @@ namespace PoeMatic
             Console.WriteLine("PASS " + message);
         }
 
-        private static async Task Check(CompanionWindow window, string app, string destination)
+        private static async Task Check(CompanionWindow window, string app, string destination, ZoneBridgeSmoke zones)
         {
             Assert(CompanionWindow.IsApp("https://poematic.local/index.html#act3") &&
                 !CompanionWindow.IsApp("https://poematic.local.evil.example/index.html") &&
@@ -66,6 +69,10 @@ namespace PoeMatic
                 !CompanionWindow.IsExternal("javascript:alert(1)"), "HTTPS external links");
             var area = new Rectangle(-800, -200, 800, 600);
             Assert(CompanionWindow.Fit(area, new Rectangle(10, 10, 1280, 850)) == area, "small monitor bounds");
+            TitleBarSmoke.Check(window);
+            MiniPlacementSmoke.Check(app);
+            await OverlaySmoke.CheckStartup(app);
+            ZoneFeedSmoke.Check(app);
             var companion = new CompanionSmoke(app);
             await window.InitializeAsync(app, Path.Combine(AppDomain.CurrentDomain.BaseDirectory, "test-profile"),
                 companion.Args, app);
@@ -85,9 +92,12 @@ namespace PoeMatic
             await core.ExecuteScriptAsync(toggle);
             while (await core.ExecuteScriptAsync("window.mini === true") != "true") await Task.Delay(50);
             Assert(window.TopMost && window.Width < normal.Width, "mini mode");
+            OverlaySmoke.CheckPassThrough(window);
+            TitleBarSmoke.CheckLayout(window, true);
             await core.ExecuteScriptAsync(toggle);
             while (await core.ExecuteScriptAsync("window.mini === false") != "true") await Task.Delay(50);
-            Assert(!window.TopMost && window.Bounds == normal, "full window restored");
+            Assert(!window.TopMost && !window.PassesClicks && !window.PassAvailable && window.Bounds == normal, "full window restored");
+            TitleBarSmoke.CheckLayout(window, false);
             await core.ExecuteScriptAsync(
                 "const link = document.createElement('a'); link.download = 'build.json';" +
                 "link.href = URL.createObjectURL(new Blob(['{}'],{type:'application/json'})); link.click();");
@@ -107,6 +117,7 @@ namespace PoeMatic
             var actualApp = Path.Combine(AppDomain.CurrentDomain.BaseDirectory, "app");
             if (File.Exists(Path.Combine(actualApp, "index.html")))
             {
+                await core.ExecuteScriptAsync("localStorage.removeItem('poematic:1')");
                 core.SetVirtualHostNameToFolderMapping("poematic.local", actualApp, CoreWebView2HostResourceAccessKind.Deny);
                 var loaded = new TaskCompletionSource<bool>();
                 core.NavigationCompleted += (s, e) => loaded.TrySetResult(e.IsSuccess);
@@ -118,7 +129,11 @@ namespace PoeMatic
                 while (!window.TopMost) await Task.Delay(50);
                 Assert(await core.ExecuteScriptAsync("!!document.querySelector('.campaign .check')") == "true",
                     "packaged mini campaign");
+                await zones.Check(core);
+                int detached = 0;
+                window.CompanionStopped += (s, e) => detached++;
                 await companion.CheckBridge(core);
+                Assert(detached == 1, "companion host receives stop");
             }
             var cancelled = new TaskCompletionSource<bool>();
             core.NavigationStarting += (s, e) => { cancelled.TrySetResult(e.Cancel); e.Cancel = true; };

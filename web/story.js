@@ -475,17 +475,17 @@ export const story = {
       src: vaal,
       steps: [
         step(
-          'Gölgede ilerle, köşelerdeki merdivenlerden en üst kata çık.',
-          'Stay in the shade and climb the stairs in the corners to the top floor.',
+          'Gölgede kal. Köşe merdivenlerinden en üste çık.',
+          'Stay in shade. Take the corner stairs to the top.',
         ),
         step('Ketzuli, High Priest of the Sun’ı yen.', 'Defeat Ketzuli, High Priest of the Sun.'),
         step(
-          'Aktif ritüel varsa bitir, sonra Alva’yı çağırıp konuş.',
-          'Finish any active ritual, then summon Alva and talk to her.',
+          'Varsa ritüeli bitir. Alva’yı çağırıp konuş.',
+          'Finish any ritual, then summon and talk to Alva.',
         ),
         step(
-          'Alva’nın çalıştırdığı asansörle Ziggurat Encampment’a çık.',
-          'Ride the lift Alva activated back up to the Ziggurat Encampment.',
+          'Alva’nın asansörüyle Ziggurat Encampment’a çık.',
+          'Take Alva’s lift up to Ziggurat Encampment.',
         ),
       ],
     },
@@ -496,12 +496,12 @@ export const story = {
       src: vaal,
       steps: [
         step(
-          'Ziggurat Encampment’ta Time Portal’dan geçmişe geç.',
-          'Go through the Time Portal in the Ziggurat Encampment.',
+          'Ziggurat Encampment’taki Time Portal’dan geç.',
+          'Enter the Time Portal in Ziggurat Encampment.',
         ),
         step(
           'Merdivenlerden Utzaal’a in ve ana yolu takip et.',
-          'Descend the stairs to Utzaal and follow the main road.',
+          'Take the stairs to Utzaal. Follow the main road.',
         ),
         step('Viper Napuatzi’yi yen.', 'Defeat Viper Napuatzi.'),
         step('Alva’nın peşinden Aggorat’a geç.', 'Follow Alva’s trail into Aggorat.'),

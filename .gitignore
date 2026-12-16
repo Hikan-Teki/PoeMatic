@@ -5,6 +5,7 @@ out/
 desktop/bin/
 desktop/obj/
 *.user
+desktop/Publish.local.ps1
 .DS_Store
 Thumbs.db
 .env*

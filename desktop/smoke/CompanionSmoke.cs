@@ -15,7 +15,7 @@ namespace PoeMatic
 
         private static string Build(int level) =>
             $"<PathOfBuilding2><Build level='{level}' className='Druid' ascendClassName='Oracle'/></PathOfBuilding2>";
-        private const string Planner = "{\"name\":\"Example route\",\"passives\":[{\"id\":\"physical64\"," +
+        private const string Planner = "{\"name\":\"Example route\",\"ascendancy\":\"Druid1\",\"passives\":[{\"id\":\"physical64\"," +
             "\"additional_text\":\"Next plant point\"}]}";
 
         internal CompanionSmoke(string root)
@@ -80,6 +80,11 @@ namespace PoeMatic
             }
             await WaitFor("Next plant point");
             Assert(true, "companion plan hint");
+            await core.ExecuteScriptAsync("document.querySelector('.passive-next .locate-link').click()");
+            Assert(await core.ExecuteScriptAsync("document.querySelector('dialog[open] .passive-locator')?.dataset.hash === '20848' && " +
+                "document.querySelector('.passive-locator canvas')?.width > 0 && !document.querySelector('.passive-next input').checked") == "true",
+                "companion opens exact passive without checking it");
+            await core.ExecuteScriptAsync("document.querySelector('dialog').close()");
             await core.ExecuteScriptAsync("document.querySelector('[data-a=\"tab:profile\"]').click()");
             await WaitFor("Lv. 45");
             Assert(true, "local character XML");

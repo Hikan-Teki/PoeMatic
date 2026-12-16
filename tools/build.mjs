@@ -1,13 +1,16 @@
 import { build } from 'esbuild'
 import { mkdir, readFile, copyFile, writeFile, readdir } from 'node:fs/promises'
 import { createHash } from 'node:crypto'
+import { existsSync } from 'node:fs'
+import { execFileSync } from 'node:child_process'
+import { pathToFileURL } from 'node:url'
 import sharp from 'sharp'
 import { nativePlan, stages, stageNames } from '../web/plan.js'
 const dir = 'dist/'
 await mkdir(dir, { recursive: true })
 await Promise.all(['index.html', 'assets/pm.svg'].map((f) => copyFile('web/' + f, dir + f.split('/').pop())))
 const styles = await Promise.all(
-  ['styles', 'craft', 'craft-map', 'compare'].map((name) => readFile('web/' + name + '.css', 'utf8')),
+  ['styles', 'craft', 'craft-map', 'compare', 'hud'].map((name) => readFile('web/' + name + '.css', 'utf8')),
 )
 await writeFile(dir + 'styles.css', styles.join('\n'))
 await build({
@@ -47,8 +50,8 @@ await writeFile(
     short_name: 'PoeMatic',
     start_url: './',
     display: 'standalone',
-    background_color: '#0c1014',
-    theme_color: '#0c1014',
+    background_color: '#14120f',
+    theme_color: '#14120f',
     icons: [192, 512].map((n) => ({ src: 'pm-' + n + '.png', sizes: n + 'x' + n, type: 'image/png' })),
   }),
 )
@@ -74,3 +77,15 @@ await mkdir('out/Plans', { recursive: true })
 for (const [i] of stages.entries())
   await writeFile('out/Plans/PM ' + (i + 1) + ' - ' + stageNames[i] + '.build', JSON.stringify(nativePlan(i)))
 console.log(cacheId, 'built with', assets.length, 'assets')
+
+// Local Windows packaging is opt-in. The dev server and browser tests import
+// this module for a web bundle only and must never deploy it.
+const localPublish = 'desktop/Publish.local.proj.user'
+if (
+  process.platform === 'win32' &&
+  process.argv[1] &&
+  pathToFileURL(process.argv[1]).href === import.meta.url &&
+  existsSync(localPublish)
+) {
+  execFileSync('dotnet', ['msbuild', localPublish, '-nologo'], { stdio: 'inherit', windowsHide: true })
+}

@@ -234,6 +234,49 @@ function asGem(val) {
       .replace(/([a-z])([A-Z])/g, '$1 $2')
   )
 }
+// A generated checkpoint hint can cover several travel nodes. Only infer the
+// destination when the ordered group actually ends on that named passive.
+// Leave the saved hints, IDs and arbitrary author notes unchanged.
+export function passiveDirections(names, hints, lang) {
+  const parsed = hints.map((text, index) => {
+    const tr = /^([1-9]\d{0,2})\. (puan|deneme) · ([^\r\n·]+)$/u.exec(text)
+    const en = tr ? null : /^(Point|Trial) ([1-9]\d{0,2}) · ([^\r\n·]+)$/u.exec(text)
+    if (!tr && !en) return null
+    const n = Number(tr ? tr[1] : en[2])
+    const trial = tr ? tr[2] === 'deneme' : en[1] === 'Trial'
+    const label = lang === 'tr' ? n + (trial ? '. deneme' : '. puan') : (trial ? 'Trial ' : 'Point ') + n
+    return { n, trial, label, goal: (tr || en)[3], index }
+  })
+  const result = hints.map((text) => ({ text }))
+  let end
+  for (let i = hints.length - 1; i >= 0; i--) {
+    const step = parsed[i]
+    if (!step) {
+      end = null
+      continue
+    }
+    const next = parsed[i + 1]
+    if (step.goal === names[i]) end = step
+    else if (
+      !next ||
+      next.goal !== step.goal ||
+      next.trial !== step.trial ||
+      next.n !== step.n + (step.trial ? 0 : 1)
+    )
+      end = null
+    if (!end || !names[i]) continue
+    const target = end === step ? '' : step.trial ? end.goal : end.label + ' · ' + end.goal
+    result[i] = {
+      label: step.label,
+      name: names[i],
+      target,
+      destination: end.index,
+      text: step.label + (target ? ' → ' + target : ''),
+    }
+  }
+  return result
+}
+
 // A .build describes intended allocations. Never treat it as an equipped character.
 export function inspectPlan(data) {
   const name = limitString(data.name, 160)
@@ -255,6 +298,7 @@ export function inspectPlan(data) {
   if (!name || !(ids.size + gems.length + gear.length)) throw Error('Invalid planner')
   return {
     name,
+    ascendancy: names.size ? data.ascendancy : '',
     gems,
     gear,
     duplicates: passives.length - ids.size,

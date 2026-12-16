@@ -12,6 +12,7 @@ import {
   skillSet,
   nativePlan,
   inspectPlan,
+  passiveDirections,
   targets,
   tradeURL,
   leagues,
@@ -180,6 +181,60 @@ test('inspecting older targets identifies duplicates, retired supports and the W
   assert.equal(result.gear[0].hint, 'Example')
   input.passives.push('intelligence76')
   assert.equal(inspectPlan(input).missingBridge, false)
+})
+
+test('the next passive and the checkpoint use distinct localized labels without changing imports', () => {
+  const plan = inspectPlan({
+    name: 'Sample',
+    ascendancy: 'Druid1',
+    passives: ['physical64', 'physical66', 'physical63', 'physical68__'].map((id, i) => ({
+      id,
+      additional_text: 55 + i + '. puan · Dangerous Blossom',
+    })),
+  })
+  const before = JSON.stringify(plan)
+  const rows = (lang) =>
+    passiveDirections(
+      plan.passives,
+      plan.nodes.map((row) => row.hint),
+      lang,
+    )
+  assert.deepEqual(
+    rows('en').map((r) => [r.label, r.name, r.target]),
+    [
+      ['Point 55', 'Plant Skill Damage', 'Point 58 · Dangerous Blossom'],
+      ['Point 56', 'Plant Skill Damage', 'Point 58 · Dangerous Blossom'],
+      ['Point 57', 'Plant Skill Damage', 'Point 58 · Dangerous Blossom'],
+      ['Point 58', 'Dangerous Blossom', ''],
+    ],
+  )
+  assert.equal(rows('tr')[0].text, '55. puan → 58. puan · Dangerous Blossom')
+  assert.deepEqual(
+    rows('en').map((step) => step.destination),
+    [3, 3, 3, 3],
+  )
+  assert.equal(JSON.stringify(plan), before)
+  const trials = passiveDirections(
+    ['Critical Hit Chance', 'Forced Outcome'],
+    ['3. deneme · Forced Outcome', '3. deneme · Forced Outcome'],
+    'en',
+  )
+  assert.equal(trials[0].text, 'Trial 3 → Forced Outcome')
+  assert.equal(trials[1].text, 'Trial 3')
+  assert.equal(
+    passiveDirections(['Forced Outcome'], ['Trial 3 · Forced Outcome'], 'tr')[0].label,
+    '3. deneme',
+  )
+})
+
+test('free text, empty hints and discontinuous route numbers are not rewritten as confirmed paths', () => {
+  const hints = [undefined, '', 'Do not spend 55. puan · Blossom', '55. puan · Blossom', '58. puan · Blossom']
+  const directions = passiveDirections(['a', 'b', 'c', 'd', 'Blossom'], hints, 'en')
+  assert.deepEqual(
+    directions.slice(0, 4),
+    hints.slice(0, 4).map((text) => ({ text })),
+  )
+  assert.equal(directions[4].text, 'Point 58')
 })
 
 test('malformed or oversized .build collections are rejected', () => {

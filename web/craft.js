@@ -1,9 +1,11 @@
 import { icon as I } from './icons.js'
 import { classes, gems, supports, pathFor, passivesFor } from './catalog.js'
-import { home, stageNames, stages, targets, leagues } from './plan.js'
+import { home, stageNames, stages, targets, leagues, passiveDirections } from './plan.js'
 import { quests } from './quests.js'
+import { skills as guideSkills } from './skills.js'
 import { socketGroups } from './snapshot.js'
 import { mountTree } from './craft-map.js'
+import { locatorRoute } from './passive-locator.js'
 import {
   classById,
   activeById,
@@ -35,6 +37,7 @@ const safeName = (name) =>
     .slice(0, 70)
     .replace(/[ .]+$/, '')
 const skillName = (v) => activeById.get(v.id)?.name || v.id
+const skillArt = new Map(guideSkills.map((skill) => [skill.name, skill.icon]))
 const legacy = (v) => /SupportGemBranchingFissures(Two)?$/.test(v.id)
 const supportName = (v) =>
   legacy(v)
@@ -68,6 +71,7 @@ export function createCraft({
   iconBtn,
   link,
   mark,
+  passiveMark,
   toast,
   modal,
   download,
@@ -242,7 +246,7 @@ export function createCraft({
    </div>`,
            )
            .join('')
-       : `<div class="cf-empty">${I('NotebookPen', 32)}<b>${T('İlk taslağın burada görünecek', 'Your first draft will appear here')}</b><p>${T('Bir şablon seç veya sağdaki içe aktarma araçlarını kullan. Taslaklar yalnızca bu cihazda saklanır.', 'Choose a template or import a plan. Drafts are saved on this device.')}</p></div>`,
+       : `<div class="cf-empty">${I('NotebookPen', 32)}<b>${T('İlk taslağın burada görünecek', 'Your first draft will appear here')}</b><p>${T('Bir şablon seç veya planını içe aktar. Taslaklar bu cihazda saklanır.', 'Choose a template or import a plan. Drafts are saved on this device.')}</p></div>`,
      `<strong>${library.length}</strong>`,
    )}
    ${panel(
@@ -284,12 +288,12 @@ export function createCraft({
       .join('')
   }
   function stageBar(d, readOnly = false) {
-    return `<div class="cf-stages" aria-label="${T('Aşamalar', 'Stages')}">${stageNames
+    return `<div class="stagebar cf-stages" aria-label="${T('Aşamalar', 'Stages')}">${stageNames
       .map((v, i) => {
         const filled = chapter(d, i)
-        return readOnly && !filled
-          ? ''
-          : B('stage:' + i, v, filled ? '' : 'Plus', i === stage ? 'active' : filled ? 'set' : '')
+        if (readOnly && !filled) return ''
+        const current = i === stage ? 'class="selected" aria-current="step"' : ''
+        return `<button data-a="craft:stage:${i}" ${current}>${filled ? '<span class="diamond"></span>' : I('Plus', 15)}${v}</button>`
       })
       .join('')}</div>`
   }
@@ -303,7 +307,7 @@ export function createCraft({
    ${c.skills
      .map(
        (g, i) => `<div class="cf-item ${i === skill ? 'chosen' : ''}">
-    <div class="cf-action"><button class="cf-line" data-a="craft:skill:${i}"><span class="cf-number">${i + 1}</span><span><b>${E(skillName(g))} ${activeById.get(g.id)?.meta ? '<small>Meta</small>' : ''}</b>
+    <div class="cf-action"><button class="cf-line" data-a="craft:skill:${i}" aria-expanded="${i === skill}"><span class="art ${skillArt.get(skillName(g)) || 'magic'}"><span class="cf-number">${i + 1}</span></span><span><b>${E(skillName(g))} ${activeById.get(g.id)?.meta ? '<small>Meta</small>' : ''}</b>
     <small>${E(g.support_skills.map(supportName).join(' · ')) || T('Destek seç', 'Choose supports')}</small></span></button>${moveButtons(i, c.skills.length)}</div>
     ${
       i === skill
@@ -470,11 +474,26 @@ export function createCraft({
   function read(d, c, category = '', following = false) {
     const names = nodeNames(d.ascendancy),
       ch = context().character
-    const task = (id, title, desc, known = false) => {
-      const body = `<b>${E(title)}</b>${known ? ' <strong>✓ ' + T('Karakterde', 'On character') + '</strong>' : ''}${desc ? '<p>' + E(desc) + '</p>' : ''}`
-      return following
-        ? mark('cf-' + profile().following + '-' + c.stage + '-' + codeOf(id), body)
-        : `<div class="cf-read">${body}</div>`
+    const directions = passiveDirections(
+      c.passives.map((v) => names.get(v.id) || passiveById.get(v.id)?.name),
+      c.passives.map((v) => v.additional_text),
+      T('tr', 'en'),
+    )
+    const tree =
+      following && category === 'passives'
+        ? locatorRoute(
+            d.ascendancy,
+            c.passives.map((v) => passiveById.get(v.id)?.hash),
+            directions,
+            ch,
+          )
+        : null
+    const task = (id, title, desc, known = false, passiveIndex) => {
+      const tag = following && passiveIndex !== undefined ? 'small' : 'p'
+      const body = `<b>${E(title)}</b>${known ? ' <strong>✓ ' + T('Karakterde', 'On character') + '</strong>' : ''}${desc ? '<' + tag + '>' + E(desc) + '</' + tag + '>' : ''}`
+      if (!following) return `<div class="cf-read">${body}</div>`
+      const key = 'cf-' + profile().following + '-' + c.stage + '-' + codeOf(id)
+      return passiveIndex === undefined ? mark(key, body) : passiveMark(key, body, tree, passiveIndex)
     }
     const copyBtn = (group, i) => X('copy:' + group + ':' + i, 'Copy', T('Kopyala', 'Copy'))
     const show = (name) => !category || category === name
@@ -516,8 +535,9 @@ export function createCraft({
               task(
                 'p' + v.id + (v.weapon_set || 0),
                 i + 1 + '. ' + (names.get(v.id) || passiveById.get(v.id)?.name || v.id),
-                v.additional_text,
+                directions[i].text,
                 ch?.passives.includes(passiveById.get(v.id)?.hash),
+                i,
               ),
             )
             .join('') || '—',
@@ -572,7 +592,7 @@ export function createCraft({
   function after() {
     status()
     const rail = selector('.cf-stages')
-    const chosen = rail?.querySelector('.active')
+    const chosen = rail?.querySelector('.selected')
     if (chosen)
       rail.scrollLeft = chosen.offsetLeft - rail.offsetLeft - (rail.clientWidth - chosen.clientWidth) / 2
     const el = selector('.craft-tree')
