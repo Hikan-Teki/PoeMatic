@@ -3,10 +3,10 @@
   <head>
     <meta charset="utf-8" />
     <meta name="viewport" content="width=device-width, initial-scale=1" />
-    <meta name="theme-color" content="#0a1417" />
+    <meta name="theme-color" content="#100f0c" />
     <meta
       name="description"
-      content="A tour of PoeMatic, the free, open-source build companion for Path of Exile 2. Explore an Act 3 guide, edit a passive tree and check a gear swap."
+      content="Follow an Act 3 checklist in mini mode, find your next passive and share a build with PoeMatic, the free, open-source companion for Path of Exile 2."
     />
     <meta
       http-equiv="Content-Security-Policy"
@@ -27,8 +27,8 @@
   <body>
     <header class="links">
       <a class="home" href="#intro" aria-label="PoeMatic, start of tour"
-        ><img src="pm.svg" width="36" height="36" alt=""
-      /></a>
+        ><img src="pm.svg" width="36" height="36" alt="" /><span>PoeMatic</span></a
+      >
       <a href="https://github.com/Hikan-Teki/PoeMatic">GitHub</a>
       <a href="https://github.com/Hikan-Teki/PoeMatic/releases/latest">Windows<span> release</span></a>
       <a href="PoeMatic.pdf" download><span>Download </span>PDF</a>
@@ -39,9 +39,10 @@
         <div class="content">
           <img class="print-mark" src="pm.svg" alt="" width="62" height="62" />
           <h1 id="intro-h">PoeMatic</h1>
-          <p class="sub">A free, open-source build companion for Path of Exile 2</p>
+          <p class="sub">A free, open-source companion for Path of Exile 2</p>
           <p>
-            Follow a build or write your own. PoeMatic covers all six acts in English and Turkish without ads.
+            Follow a build through all six acts or write one for a friend. Track rewards, find passives and
+            compare gear in English or Turkish.
           </p>
           <a class="launch" href="https://hikan-teki.github.io/PoeMatic/">Try PoeMatic</a>
           <a class="explore" href="#campaign">Explore the guide</a>
@@ -50,13 +51,14 @@
 
       <section id="campaign" aria-labelledby="campaign-h">
         <div class="content">
-          <h2 id="campaign-h">Where did I leave off?</h2>
+          <div class="chapter">Campaign guide</div>
+          <h2 id="campaign-h">Pick up where you left off</h2>
           <div class="demo">
             <a class="screen" href="guide.webp" aria-label="Enlarge the Temple of Kopec checklist">
               <img
                 src="guide.webp"
                 width="1980"
-                height="1245"
+                height="1320"
                 alt="In Act 3 the player has checked off the stairs in the Temple of Kopec. Three objectives remain."
               />
             </a>
@@ -66,8 +68,8 @@
                 the boss after the fight. The reminder to talk to Alva stays on your list.
               </p>
               <p>
-                Mark or undo any step. PoeMatic saves your progress on this device, even when you switch
-                zones.
+                Turn on <b>Auto</b> to follow zone changes from the game log. You decide which steps to mark
+                or undo. PoeMatic saves your progress on this device.
               </p>
             </div>
           </div>
@@ -77,8 +79,52 @@
         </div>
       </section>
 
+      <section id="overlay" aria-labelledby="overlay-h">
+        <div class="content">
+          <div class="chapter">Windows mini mode</div>
+          <h2 id="overlay-h">Keep your guide in view</h2>
+          <div class="pair">
+            <figure>
+              <a class="screen" href="hud.webp" aria-label="Enlarge the mini campaign guide">
+                <img
+                  src="hud.webp"
+                  width="824"
+                  height="536"
+                  alt="The Temple of Kopec checklist and the next passive, Plant Skill Damage, in mini mode."
+                />
+              </a>
+              <figcaption>
+                Pin <strong>Mini mode</strong> over the game in Windowed Fullscreen. Press
+                <kbd>Ctrl + Shift + F10</kbd> to send clicks through to the game. Press again to edit the
+                list.
+              </figcaption>
+            </figure>
+            <figure>
+              <a class="screen" href="locator.webp" aria-label="Enlarge the passive locator">
+                <img
+                  src="locator.webp"
+                  width="824"
+                  height="536"
+                  alt="A gold ring marks point 55 on the passive tree among nearby nodes."
+                />
+              </a>
+              <figcaption>
+                Click <strong>Plant Skill Damage</strong> in the gold strip. The ring shows exactly where to
+                spend point 55, even when several passives share that name.
+              </figcaption>
+            </figure>
+          </div>
+          <footer>
+            <img src="pm.svg" alt="" /><a href="https://github.com/Hikan-Teki/PoeMatic/releases/latest"
+              >Get the Windows app</a
+            ><span class="number">03</span>
+          </footer>
+        </div>
+      </section>
+
       <section id="builds" aria-labelledby="builds-h">
         <div class="content">
+          <div class="chapter">Craft a build</div>
           <h2 id="builds-h">Which support gem goes first?</h2>
           <div class="demo">
             <a class="screen" href="studio.webp" aria-label="Enlarge the build editor">
@@ -103,13 +149,14 @@
           <footer>
             <img src="pm.svg" alt="" /><a href="https://www.pathofexile.com/developer/docs/game"
               >GGG Build Planner format</a
-            ><span class="number">03</span>
+            ><span class="number">04</span>
           </footer>
         </div>
       </section>
 
       <section id="tree" aria-labelledby="tree-h">
         <div class="content">
+          <div class="chapter">Passive tree</div>
           <h2 id="tree-h">How far away is Practiced Signs?</h2>
           <div class="demo">
             <a class="screen" href="tree.webp" aria-label="Enlarge the passive tree and suggested path">
@@ -133,13 +180,14 @@
           <footer>
             <img src="pm.svg" alt="" /><a href="https://github.com/grindinggear/poe2-skilltree-export"
               >GGG passive tree data</a
-            ><span class="number">04</span>
+            ><span class="number">05</span>
           </footer>
         </div>
       </section>
 
       <section id="gear" aria-labelledby="gear-h">
         <div class="content">
+          <div class="chapter">Gear comparison</div>
           <h2 id="gear-h">Are these boots an upgrade?</h2>
           <div class="demo">
             <a class="screen" href="compare.webp" aria-label="Enlarge the comparison of two pairs of boots">
@@ -163,35 +211,36 @@
           </div>
           <footer>
             <img src="pm.svg" alt="" /><span>Example items in the gear comparison</span
-            ><span class="number">05</span>
+            ><span class="number">06</span>
           </footer>
         </div>
       </section>
 
       <section id="access" class="access" aria-labelledby="access-h">
         <div class="content">
-          <h2 id="access-h">Character imports with player consent</h2>
+          <div class="chapter">Character imports</div>
+          <h2 id="access-h">Choose what to share</h2>
           <div class="access-copy">
             <div>
-              <h3>Local files today</h3>
+              <h3>Use a local save</h3>
               <p>
                 The Windows companion can follow a Path of Building 2 save. Reimport your character in Path of
                 Building and save the file to refresh PoeMatic.
               </p>
               <p>
-                Choose an English game log to see recent area and level events. You control the checklist.
-                PoeMatic sends no input to the game.
+                On Windows, Auto reads area changes from <b>Client.txt</b>. Select the file under Character to
+                see recent level events too. PoeMatic sends no input to the game.
               </p>
             </div>
             <div>
-              <h3>Proposed account access</h3>
+              <h3>Read-only access proposal</h3>
               <p>
-                We welcome guidance from Grinding Gear Games on registering a read-only desktop client. Direct
-                sign-in stays off until GGG approves it.
+                Direct sign-in remains off pending approval from Grinding Gear Games. Our proposal lets
+                players choose whether to connect through GGG in their browser.
               </p>
               <p>
-                Players would sign in through GGG in their browser. PoeMatic would request only
-                <b>account:characters</b> using OAuth with PKCE and keep the access token in memory.
+                PoeMatic would request only <b>account:characters</b> using OAuth with PKCE and keep the
+                access token in memory.
               </p>
             </div>
           </div>
@@ -207,21 +256,22 @@
           <footer>
             <img src="pm.svg" alt="" /><span
               >This product isn't affiliated with or endorsed by Grinding Gear Games in any way.</span
-            ><span class="number">06</span>
+            ><span class="number">07</span>
           </footer>
         </div>
       </section>
     </main>
 
     <nav aria-label="Tour navigation">
-      <a class="back" href="#intro" aria-label="Previous slide">Back</a>
+      <a class="back" href="#intro" aria-disabled="true" aria-label="Previous slide">Back</a>
       <div class="pages">
         <a href="#intro" aria-current="location">Overview</a>
         <a href="#campaign">Campaign</a>
+        <a href="#overlay">Mini mode</a>
         <a href="#builds">Builds</a>
         <a href="#tree">Passives</a>
         <a href="#gear">Gear</a>
-        <a href="#access">Account access</a>
+        <a href="#access">Imports</a>
       </div>
       <a class="next" href="#campaign" aria-label="Next slide">Next</a>
     </nav>
